@@ -123,7 +123,7 @@ func (s *CertDXServer) handleCertReq(w *http.ResponseWriter, r *http.Request) {
 		goto ERR
 	}
 
-	cachedCert, err = s.certCache.get(req.Domains)
+	cachedCert, err = s.admitOne(req.Domains)
 	if err != nil {
 		goto ERR
 	}
@@ -178,6 +178,11 @@ ERR:
 	if errors.Is(err, ErrNoDomains) || errors.Is(err, errBadRequest) {
 		logging.Warn("Bad http cert request from %s: %s", r.RemoteAddr, err)
 		http.Error(*w, "", http.StatusBadRequest)
+		return
+	}
+	if errors.Is(err, errPackBudget) {
+		logging.Warn("Refused new cert pack %v for %s: %s", req.Domains, r.RemoteAddr, err)
+		http.Error(*w, "", http.StatusTooManyRequests)
 		return
 	}
 	if errors.Is(err, errCertNotReady) || errors.Is(err, errRenewBackoff) {

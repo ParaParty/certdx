@@ -671,3 +671,38 @@ func TestACMEConfigMaxConcurrentOrdersFromTOML(t *testing.T) {
 		t.Fatalf("decoded = %d, want 3", cfg.ACME.MaxConcurrentOrders)
 	}
 }
+
+func TestACMEConfigPackBudget(t *testing.T) {
+	c := &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com"}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if c.MaxCertPacks != DefaultMaxCertPacks || c.NewPacksPerHour != DefaultNewPacksPerHour {
+		t.Fatalf("defaults = %d, %d; want %d, %d", c.MaxCertPacks, c.NewPacksPerHour, DefaultMaxCertPacks, DefaultNewPacksPerHour)
+	}
+	c = &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com"}, MaxCertPacks: 5, NewPacksPerHour: 7}
+	if err := c.Validate(); err != nil || c.MaxCertPacks != 5 || c.NewPacksPerHour != 7 {
+		t.Fatalf("explicit values: %v, %d, %d", err, c.MaxCertPacks, c.NewPacksPerHour)
+	}
+	for _, tc := range []struct {
+		c    ACMEConfig
+		want string
+	}{
+		{ACMEConfig{MaxCertPacks: -1}, "ACME maxCertPacks must not be negative, got -1"},
+		{ACMEConfig{NewPacksPerHour: -2}, "ACME newPacksPerHour must not be negative, got -2"},
+	} {
+		tc.c.Provider, tc.c.AllowedDomains = "mock", []string{"example.com"}
+		if err := tc.c.Validate(); err == nil || err.Error() != tc.want {
+			t.Fatalf("err = %v, want %q", err, tc.want)
+		}
+	}
+
+	var cfg ServerConfig
+	cfg.SetDefault()
+	if _, err := toml.Decode("[ACME]\nmaxCertPacks = 20\nnewPacksPerHour = 4\n", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ACME.MaxCertPacks != 20 || cfg.ACME.NewPacksPerHour != 4 {
+		t.Fatalf("decoded %d, %d", cfg.ACME.MaxCertPacks, cfg.ACME.NewPacksPerHour)
+	}
+}

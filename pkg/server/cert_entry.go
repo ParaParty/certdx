@@ -10,11 +10,16 @@ import (
 	"sync"
 	"time"
 
+	"pkg.para.party/certdx/pkg/config"
 	"pkg.para.party/certdx/pkg/domain"
 )
 
 // ErrNoDomains is returned when a cert is requested for an empty domain set.
 var ErrNoDomains = errors.New("no domains requested")
+
+// errPackBudget refuses a client a new cert pack: the server holds
+// ACME.maxCertPacks packs, or clients added ACME.newPacksPerHour lately.
+var errPackBudget = errors.New("cert pack budget exceeded")
 
 // certEntry holds one domain bundle's cached cert, the "renewed" broadcast
 // channel, and the renewal-goroutine lifecycle.
@@ -71,6 +76,12 @@ func makeCacheKey(domains []string) cacheKey {
 type certCache struct {
 	entries map[cacheKey]*certEntry
 	mutex   sync.Mutex
+
+	// Token bucket for packs added by clients, guarded by mutex. Filled
+	// on first use; see admit.
+	newPackTokens float64
+	tokensAt      time.Time
+	now           func() time.Time // time.Now; tests replace it
 }
 
 func makeCertCache() certCache {
@@ -110,10 +121,92 @@ func (c *certCache) getNoLock(domains []string) (*certEntry, error) {
 	return entry, nil
 }
 
+// get returns the entry for domains, creating it if absent, outside the
+// client budget. Only for the server's own sets (HttpServer.names).
 func (c *certCache) get(domains []string) (*certEntry, error) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	return c.getNoLock(domains)
+}
+
+// admit returns the entries for the domain sets a client asked for,
+// creating the missing ones only if all of them fit the budget: the cache
+// may hold at most maxPacks entries, and clients may add perHour entries
+// an hour (security audit V2). Otherwise it creates nothing and returns
+// errPackBudget. Sets already cached cost nothing, so renewals and
+// repeat requests always pass. Budget and insert share one critical
+// section, so concurrent requests cannot overspend it.
+func (c *certCache) admit(sets [][]string, maxPacks, perHour int) ([]*certEntry, error) {
+	canonical := make([][]string, len(sets))
+	newKeys := make(map[cacheKey]bool)
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	for i, domains := range sets {
+		canonical[i] = domain.Canonical(domains)
+		if len(canonical[i]) == 0 {
+			return nil, ErrNoDomains
+		}
+		if k := makeCacheKey(canonical[i]); c.entries[k] == nil {
+			newKeys[k] = true
+		}
+	}
+
+	if n := len(newKeys); n > 0 {
+		if total := len(c.entries) + n; total > maxPacks {
+			return nil, fmt.Errorf("%w: would hold %d cert packs, at most %d allowed", errPackBudget, total, maxPacks)
+		}
+		c.refillNoLock(perHour)
+		if float64(n) > c.newPackTokens {
+			return nil, fmt.Errorf("%w: at most %d new cert packs an hour", errPackBudget, perHour)
+		}
+		c.newPackTokens -= float64(n)
+	}
+
+	entries := make([]*certEntry, len(canonical))
+	for i, domains := range canonical {
+		entry, err := c.getNoLock(domains)
+		if err != nil {
+			return nil, err
+		}
+		entries[i] = entry
+	}
+	return entries, nil
+}
+
+// refillNoLock tops the bucket up for the time since the last call; it
+// starts full. The caller must hold c.mutex.
+func (c *certCache) refillNoLock(perHour int) {
+	now := time.Now()
+	if c.now != nil {
+		now = c.now()
+	}
+	if c.tokensAt.IsZero() {
+		c.newPackTokens = float64(perHour)
+	} else if elapsed := now.Sub(c.tokensAt); elapsed > 0 {
+		c.newPackTokens = min(float64(perHour), c.newPackTokens+elapsed.Hours()*float64(perHour))
+	}
+	c.tokensAt = now
+}
+
+// admitOne is admit for a single domain set.
+func (s *CertDXServer) admitOne(domains []string) (*certEntry, error) {
+	entries, err := s.admit([][]string{domains})
+	if err != nil {
+		return nil, err
+	}
+	return entries[0], nil
+}
+
+// admit is certCache.admit with the configured limits.
+func (s *CertDXServer) admit(sets [][]string) ([]*certEntry, error) {
+	maxPacks, perHour := s.Config.ACME.MaxCertPacks, s.Config.ACME.NewPacksPerHour
+	if maxPacks <= 0 {
+		maxPacks = config.DefaultMaxCertPacks
+	}
+	if perHour <= 0 {
+		perHour = config.DefaultNewPacksPerHour
+	}
+	return s.certCache.admit(sets, maxPacks, perHour)
 }
 
 // nextOrder is when renew may order again after a failure.

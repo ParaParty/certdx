@@ -146,6 +146,14 @@ type ACMEConfig struct {
 	// all domain sets; further orders wait. 0 means
 	// DefaultMaxConcurrentOrders.
 	MaxConcurrentOrders int `toml:"maxConcurrentOrders" json:"max_concurrent_orders,omitempty"`
+	// MaxCertPacks caps the cert packs (distinct domain sets) the server
+	// holds. Every cached pack counts, but only a client asking for a new
+	// one is refused. 0 means DefaultMaxCertPacks.
+	MaxCertPacks int `toml:"maxCertPacks" json:"max_cert_packs,omitempty"`
+	// NewPacksPerHour is the rate at which clients may add cert packs
+	// (a token bucket holding up to this many). 0 means
+	// DefaultNewPacksPerHour.
+	NewPacksPerHour int `toml:"newPacksPerHour" json:"new_packs_per_hour,omitempty"`
 
 	CertLifeTimeDuration  time.Duration `toml:"-" json:"-"`
 	RenewTimeLeftDuration time.Duration `toml:"-" json:"-"`
@@ -180,18 +188,32 @@ func (k *ACMEKeyType) UnmarshalText(b []byte) error {
 	return nil
 }
 
-// DefaultMaxConcurrentOrders is the default ACMEConfig.MaxConcurrentOrders.
-const DefaultMaxConcurrentOrders = 8
+// Defaults for the ACMEConfig limits; see the fields.
+const (
+	DefaultMaxConcurrentOrders = 8
+	DefaultMaxCertPacks        = 1000
+	DefaultNewPacksPerHour     = 60
+)
 
 func (c *ACMEConfig) Validate() error {
 	if len(c.AllowedDomains) == 0 {
 		return fmt.Errorf("AllowedDomains is empty")
 	}
-	switch {
-	case c.MaxConcurrentOrders < 0:
-		return fmt.Errorf("ACME maxConcurrentOrders must not be negative, got %d", c.MaxConcurrentOrders)
-	case c.MaxConcurrentOrders == 0:
-		c.MaxConcurrentOrders = DefaultMaxConcurrentOrders
+	for _, l := range []struct {
+		name  string
+		value *int
+		def   int
+	}{
+		{"maxConcurrentOrders", &c.MaxConcurrentOrders, DefaultMaxConcurrentOrders},
+		{"maxCertPacks", &c.MaxCertPacks, DefaultMaxCertPacks},
+		{"newPacksPerHour", &c.NewPacksPerHour, DefaultNewPacksPerHour},
+	} {
+		switch {
+		case *l.value < 0:
+			return fmt.Errorf("ACME %s must not be negative, got %d", l.name, *l.value)
+		case *l.value == 0:
+			*l.value = l.def
+		}
 	}
 	for _, d := range c.AllowedDomains {
 		if err := domain.ValidateName(d); err != nil {
@@ -449,6 +471,8 @@ func (c *ServerConfig) SetDefault() {
 		CertLifeTime:          "168h",
 		KeyType:               KeyTypeP384,
 		MaxConcurrentOrders:   DefaultMaxConcurrentOrders,
+		MaxCertPacks:          DefaultMaxCertPacks,
+		NewPacksPerHour:       DefaultNewPacksPerHour,
 		RenewTimeLeftDuration: 24 * time.Hour,
 		CertLifeTimeDuration:  168 * time.Hour,
 	}
