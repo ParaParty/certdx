@@ -1,10 +1,13 @@
 package config
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/BurntSushi/toml"
+
+	"pkg.para.party/certdx/pkg/domain"
 )
 
 func TestACMEConfigValidateEmptyAllowedDomains(t *testing.T) {
@@ -539,5 +542,22 @@ func TestDnsProviderValidateAliDNSRejectsRAMRoleWithKeys(t *testing.T) {
 		if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "not both") {
 			t.Fatalf("Validate(%+v) = %v, want the combination rejected", p, err)
 		}
+	}
+}
+
+func TestACMEConfigValidateRejectsInvalidAllowedDomain(t *testing.T) {
+	// Checked before the mock early return: the allow-list gates every
+	// request whatever the provider.
+	c := &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com", "bad domain.com"}}
+	if err := c.Validate(); !errors.Is(err, domain.ErrInvalidName) {
+		t.Fatalf("err = %v, want ErrInvalidName", err)
+	}
+}
+
+func TestHttpServerConfigValidateRejectsInvalidNames(t *testing.T) {
+	c := &HttpServerConfig{Enabled: true, APIPath: "/", Secure: true, AuthMethod: HTTP_AUTH_TOKEN,
+		Names: []string{"certdx.example.com", "a..example.com"}}
+	if err := c.Validate(); !errors.Is(err, domain.ErrInvalidName) {
+		t.Fatalf("err = %v, want ErrInvalidName", err)
 	}
 }
