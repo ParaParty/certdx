@@ -49,7 +49,9 @@ term enters the codebase.
   cert for the requested domain set.
 - **Cache entry** (`certEntry`): the in-memory record for one
   cert pack — current cert + version + subscriber refcount + the
-  `updated` channel that broadcasts renewal events.
+  `updated` channel that broadcasts renewal events. Keyed by `cacheKey`,
+  a length-prefixed encoding of its canonical domains that no two domain
+  lists share (the client keeps using `domain.Key` for its own config).
 - **Version**: a monotonically increasing renewal counter on each cache
   entry. Subscribers pass the last version they observed to
   `WaitForUpdate`; the renewer increments it on every successful
@@ -129,7 +131,12 @@ default.
 - **`mtls/`**: directory holding mTLS material under the resolved config
   root. Bundle files are `0600`; the directory is `0700`.
 - **`cache.json`**: server's persisted cert store, under the resolved
-  state root. Schema is the JSON encoding of `map[domain.Key]certStoreEntry`.
+  state root. A JSON object of `certStoreEntry` values keyed by decimal
+  integers (`1..n` since v0.10.1; a `domain.Key` hash before). The keys
+  are never read back: loading re-keys every entry from its `domains`, so
+  older and newer servers read each other's files. Server startup rewrites
+  the file when it discarded entries (expired, or invalid domains);
+  `certdx_tools show-certs` and other readers never write it.
 - **`private/`**: ACME account private keys under the resolved state
   root. One key per `(email, provider)` pair, named
   `<email>_<provider>.key`.

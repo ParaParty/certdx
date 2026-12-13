@@ -88,12 +88,23 @@ func (s *CertDXServer) Init() error {
 }
 
 func (s *CertDXServer) loadCertStore() error {
-	err := s.certStore.Load()
+	dropped, err := s.certStore.load()
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		} else {
+			// The file is left as it is for inspection or rollback.
 			return err
+		}
+	}
+	if dropped > 0 {
+		// Remove discarded entries (expired, or poisoned before names
+		// were validated) from disk now rather than at the next renewal.
+		// On failure the validated entries are still served from memory.
+		if err := s.certStore.rewrite(); err != nil {
+			logging.Warn("Rewriting cache file without %d discarded entries failed: %s", dropped, err)
+		} else {
+			logging.Info("Rewrote cache file without %d discarded entries", dropped)
 		}
 	}
 

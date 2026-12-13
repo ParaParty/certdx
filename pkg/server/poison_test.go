@@ -140,7 +140,7 @@ func TestCertStoreLoadDropsInvalidDomains(t *testing.T) {
 	if n := len(cs.entries); n != 1 {
 		t.Fatalf("loaded %d entries, want 1", n)
 	}
-	if _, ok := cs.entries[domain.AsKey([]string{"a.example.com", "b.example.com"})]; !ok {
+	if _, ok := cs.entries[makeCacheKey([]string{"a.example.com", "b.example.com"})]; !ok {
 		t.Fatal("valid entry was dropped")
 	}
 }
