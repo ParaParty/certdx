@@ -175,8 +175,9 @@ Required when `HttpServer.authMethod = "mtls"` or `gRPCSDSServer.enabled = true`
 
 ## Runtime files
 
-The server creates and reads these next to the executable (or the current
-working directory — whichever exists):
+The server creates and reads these under the resolved state root
+(`/var/lib/certdx/` for FHS installs, next to the resolved executable for
+local installs, or `--data-dir` / `CERTDX_DATA_DIR` when set):
 
 | Name | Purpose |
 | --- | --- |
