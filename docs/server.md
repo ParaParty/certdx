@@ -46,6 +46,8 @@ The configuration is a TOML file. Top-level sections:
 | `renewTimeLeft` | duration string | `"24h"` | Renew when remaining lifetime drops below this. At least `4h` and shorter than `certLifeTime`. The renewal check runs every `renewTimeLeft / 4`. |
 | `allowedDomains` | string list | *(required)* | Root domains the server is allowed to issue. Requests for domains outside this list are rejected. Requests whose names are not valid DNS names (or carry more than 100 names) are rejected before this check: HTTP answers `400`, gRPC SDS ends the stream with `InvalidArgument`. |
 | `maxConcurrentOrders` | int | `8` | Most ACME orders in flight at once, across all domain sets. Further orders wait for one to finish; a waiting HTTP request gives up when its client disconnects. `0` means the default; negative values are rejected at startup. |
+| `maxCertPacks` | int | `1000` | Most cert packs (distinct domain sets) the server holds. Every cached pack counts, including the server's own `HttpServer.names` and packs loaded from `cache.json`, but only a client asking for a new pack is refused: HTTP answers `429`, gRPC SDS ends the stream with `ResourceExhausted`. Packs already cached, and renewals, are never refused. `0` means the default; negative values are rejected at startup. |
+| `newPacksPerHour` | int | `60` | How many new cert packs clients may add per hour (a token bucket holding up to this many, so a burst of that size is allowed). A request whose new packs do not all fit adds none of them; refusals are answered as for `maxCertPacks`. `0` means the default; negative values are rejected at startup. |
 
 Supported ACME providers:
 

@@ -171,12 +171,20 @@ func (s *sdsStream) handleRequest(req *discoveryv3.DiscoveryRequest) error {
 			s.peer, len(s.packs)+len(added), limit)
 	}
 
-	for _, np := range added {
-		name := np.name
-		entry, err := s.sds.cdxsrv.certCache.get(np.domains)
-		if err != nil {
-			return fmt.Errorf("cert pack %s: %w", name, err)
-		}
+	sets := make([][]string, len(added))
+	for i, np := range added {
+		sets[i] = np.domains
+	}
+	entries, err := s.sds.cdxsrv.admit(sets)
+	if errors.Is(err, errPackBudget) {
+		return status.Errorf(codes.ResourceExhausted, "stream from %s: %s", s.peer, err)
+	}
+	if err != nil {
+		return err
+	}
+
+	for i, np := range added {
+		name, entry := np.name, entries[i]
 
 		logging.Info("Handling pack %s with domains %v for %s", name, entry.domains, s.peer)
 		p := &sdsPack{name: name, entry: entry}
