@@ -203,8 +203,9 @@ sudo systemctl enable --now certdx-server
 journalctl -u certdx-server -f
 ```
 
-The unit passes `--conf /opt/certdx/config/server_config.toml` and
-writes its log to `/tmp/certdx-server.log` via `--log`.
+The unit passes `--conf /opt/certdx/config/server_config.toml`, logs to
+the systemd journal (`StandardOutput=journal`), and enables
+`PrivateTmp=true`.
 
 ### FHS install (`.deb` / `.rpm`)
 
@@ -460,8 +461,13 @@ profile = "in-cluster"
 ```
 
 Secrets whose annotation domains fall outside the certificate's `domains`
-are skipped. The client needs cluster-wide read/list of TLS secrets and
-update on the ones it matches:
+are skipped. On each renewal the client lists TLS secrets cluster-wide
+(`Secrets("")`, without using a watch), so `list` must be granted at cluster
+scope (a single-namespace `Role` alone will fail with 403 on `list`), while
+`get` and `update` are only needed in the namespaces containing target
+secrets. When bound with a `ClusterRoleBinding` (such as
+`config/kubernetes/clusterrolebinding-client.yaml`), the example
+`ClusterRole` below grants all three permissions cluster-wide:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -473,6 +479,18 @@ rules:
   resources: ["secrets"]
   verbs: ["list", "get", "update"]
 ```
+
+> **Multi-tenant warning:** Granting cluster-wide `list` on `secrets` allows
+> reading the contents of every Secret in the cluster. The API server
+> applies the client's `type=kubernetes.io/tls` field selector to this list
+> request, but it is not an RBAC boundary: a caller with cluster-wide `list`
+> permission can omit it. In addition, because matching runs across all
+> namespaces on each update, any user who can create or annotate a
+> `kubernetes.io/tls` secret in any namespace can cause certdx to write the
+> matching private key (for certificates configured with the `kubernetes`
+> action) into that secret; anyone with permission to read or mount that
+> secret can then obtain the key. Avoid distributing wildcard certificates
+> via the `kubernetes` action in multi-tenant clusters.
 
 Run the client as a Deployment; secrets are re-listed on every renewal, so
 ones created later are picked up without a restart. A CronJob also works in
@@ -511,4 +529,9 @@ renewal the client re-binds the resources to the new certificate. See
 - All PEM bundles are written with `0600` (they contain private keys). Make
   sure `savePath` and the `mtls/` directory are not world-readable.
 - Set `HttpServer.secure = true` whenever the server is reachable outside a
-  trusted network.
+  trusted network. Use a dedicated, non-wildcard hostname in
+  `HttpServer.names` to reduce accidental key reuse, and keep control-plane
+  names outside workload wildcard zones (isolated by trust domain). Note
+  that removing a wildcard SAN from `HttpServer.names` is hygiene, not
+  access control: the HTTPS server still shares `ACME.allowedDomains` and
+  the certificate cache with client distribution.

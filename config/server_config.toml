@@ -18,8 +18,10 @@ zoneToken = ""
 [HttpServer]
 enabled = true
 secure = true
-# Domain of this server, server will issue a certification for itself
-# for https api. Make sure your acme server can issue this domain.
-names = ["certdxserver.example.com", "*.example.com"]
+# Domain of this server, server will issue a certificate for itself
+# for the HTTPS API. Use a dedicated, non-wildcard hostname (ideally outside
+# workload wildcard zones) to reduce accidental key reuse; this does not
+# replace access control.
+names = ["certdxserver.example.com"]
 # left empty for no token
 token = "KFCCrazyThursdayVMe50"

@@ -140,7 +140,7 @@ The HTTPS endpoint that `certdx_client` and the Caddy plugin call into.
 | `apiPath` | string | `"/"` | Base API path. A leading `/` is added automatically if missing. |
 | `authMethod` | string | `"token"` | `token` or `mtls`. |
 | `secure` | bool | `false` | When `true`, the server obtains a certificate for itself via ACME and serves HTTPS. Required when running on the public internet. |
-| `names` | string list | `[]` | SANs for the self-issued server certificate. Required when `secure = true`. Must be issuable under `ACME.allowedDomains`. |
+| `names` | string list | `[]` | SANs for the self-issued server certificate. Required when `secure = true`. Must be issuable under `ACME.allowedDomains`. Prefer a dedicated, non-wildcard hostname outside workload wildcard zones to reduce accidental key reuse (this does not replace access control). |
 | `token` | string | `""` | Shared bearer token (only with `authMethod = "token"`). Empty disables token auth. |
 
 With `authMethod = "token"`, the default, and an empty `token`, anyone who
