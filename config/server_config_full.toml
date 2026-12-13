@@ -19,6 +19,9 @@ allowedDomains = [
     "example.com",
 ]
 
+# Most ACME orders in flight at once; further orders wait (default 8)
+maxConcurrentOrders = 8
+
 # Google cloud credential, for registering google acme account
 [GoogleCloudCredential]
 type = "service_account"

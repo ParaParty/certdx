@@ -142,6 +142,10 @@ type ACMEConfig struct {
 	// certificates or the ACME account key. Left unset by a Go caller it
 	// validates to KeyTypeP384; set to "" in a config file it is an error.
 	KeyType ACMEKeyType `toml:"keyType" json:"key_type,omitempty"`
+	// MaxConcurrentOrders caps the ACME orders in flight at once across
+	// all domain sets; further orders wait. 0 means
+	// DefaultMaxConcurrentOrders.
+	MaxConcurrentOrders int `toml:"maxConcurrentOrders" json:"max_concurrent_orders,omitempty"`
 
 	CertLifeTimeDuration  time.Duration `toml:"-" json:"-"`
 	RenewTimeLeftDuration time.Duration `toml:"-" json:"-"`
@@ -176,9 +180,18 @@ func (k *ACMEKeyType) UnmarshalText(b []byte) error {
 	return nil
 }
 
+// DefaultMaxConcurrentOrders is the default ACMEConfig.MaxConcurrentOrders.
+const DefaultMaxConcurrentOrders = 8
+
 func (c *ACMEConfig) Validate() error {
 	if len(c.AllowedDomains) == 0 {
 		return fmt.Errorf("AllowedDomains is empty")
+	}
+	switch {
+	case c.MaxConcurrentOrders < 0:
+		return fmt.Errorf("ACME maxConcurrentOrders must not be negative, got %d", c.MaxConcurrentOrders)
+	case c.MaxConcurrentOrders == 0:
+		c.MaxConcurrentOrders = DefaultMaxConcurrentOrders
 	}
 	for _, d := range c.AllowedDomains {
 		if err := domain.ValidateName(d); err != nil {
@@ -435,6 +448,7 @@ func (c *ServerConfig) SetDefault() {
 		RenewTimeLeft:         "24h",
 		CertLifeTime:          "168h",
 		KeyType:               KeyTypeP384,
+		MaxConcurrentOrders:   DefaultMaxConcurrentOrders,
 		RenewTimeLeftDuration: 24 * time.Hour,
 		CertLifeTimeDuration:  168 * time.Hour,
 	}

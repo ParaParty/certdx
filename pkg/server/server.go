@@ -41,6 +41,11 @@ type CertDXServer struct {
 	certCache certCache
 	certStore *CertStore
 
+	// orderPermits holds one token per ACME order in flight; see
+	// obtainWithPermit. Sized from Config on first use.
+	orderPermits     chan struct{}
+	orderPermitsOnce sync.Once
+
 	// rootCtx is the lifecycle parent for every server subgoroutine
 	// (HttpSrv, SDSSrv, every per-entry renewer).
 	// Stop cancels it exactly once via stopOnce. There is no separate
@@ -133,12 +138,17 @@ func (s *CertDXServer) loadCertStore() error {
 // order again until its retry delay passes, whichever path calls renew. ctx is
 // only checked before ordering; the lego client is not context-aware.
 func (s *CertDXServer) renew(ctx context.Context, c *certEntry) (bool, error) {
-	if err := ctx.Err(); err != nil {
+	if err := s.stopped(ctx); err != nil {
 		return false, err
 	}
 
 	c.renewMu.Lock()
 	defer c.renewMu.Unlock()
+	// Waiting for renewMu cannot be cancelled; don't order for a caller
+	// that went away, or a server that stopped, meanwhile.
+	if err := s.stopped(ctx); err != nil {
+		return false, err
+	}
 
 	logging.Info("Checking cert: %v", c.domains)
 	// Re-check under renewMu: if a concurrent caller already refreshed the
@@ -155,10 +165,10 @@ func (s *CertDXServer) renew(ctx context.Context, c *certEntry) (bool, error) {
 		return false, err
 	}
 
-	newCert, err := s.obtain(ctx, c.domains)
+	newCert, err := s.obtainWithPermit(ctx, c.domains)
 	if err != nil {
 		// lego ignores ctx once ordering; only its pre-check returns ctx's error.
-		if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		if stopErr := s.stopped(ctx); stopErr != nil && errors.Is(err, stopErr) {
 			return false, err
 		}
 		c.failures++
@@ -189,6 +199,52 @@ func (s *CertDXServer) renew(ctx context.Context, c *certEntry) (bool, error) {
 
 	logging.Info("Obtained new cert: %v", c.domains)
 	return true, nil
+}
+
+// permits returns the order permit semaphore, sized by
+// ACME.maxConcurrentOrders the first time it is needed.
+func (s *CertDXServer) permits() chan struct{} {
+	s.orderPermitsOnce.Do(func() {
+		n := s.Config.ACME.MaxConcurrentOrders
+		if n <= 0 {
+			n = config.DefaultMaxConcurrentOrders
+		}
+		s.orderPermits = make(chan struct{}, n)
+	})
+	return s.orderPermits
+}
+
+// obtainWithPermit is obtain once one of the ACME.maxConcurrentOrders order
+// permits is free, so no number of new domain sets can start more orders
+// than that at once (security audit V2). The permit covers only the order:
+// it is held until lego returns, which it cannot be made to do early, and
+// released before the caller persists the cert. Waiting for a permit ends
+// with ctx or with Stop, returning its error.
+func (s *CertDXServer) obtainWithPermit(ctx context.Context, domains []string) (CertT, error) {
+	permits := s.permits()
+	select {
+	case permits <- struct{}{}:
+	case <-ctx.Done():
+		return CertT{}, ctx.Err()
+	case <-s.rootCtx.Done():
+		return CertT{}, s.rootCtx.Err()
+	}
+	defer func() { <-permits }()
+	// select picks at random among ready cases: check again before ordering.
+	if err := s.stopped(ctx); err != nil {
+		return CertT{}, err
+	}
+	return s.obtain(ctx, domains)
+}
+
+// stopped is ctx's error, or the server's once Stop has been called. A
+// ctx derived from rootCtx through context.AfterFunc learns of Stop only
+// after a goroutine runs, so the root is checked directly before ordering.
+func (s *CertDXServer) stopped(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.rootCtx.Err()
 }
 
 // obtain places one order for domains and returns the cert with its ValidBefore.
