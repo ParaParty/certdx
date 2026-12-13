@@ -167,6 +167,7 @@ Generate the bundle with `certdx_tools` (`make-ca`, `make-server`,
 | --- | --- | --- | --- |
 | `enabled` | bool | `false` | Enable the gRPC SDS server. |
 | `listen` | string | `":10002"` | Listen address |
+| `maxPacksPerStream` | int | `256` | Cumulative maximum number of certificate packs subscribed on a single SDS stream (`0` uses the default; negative values fail validation). Requests are pre-checked as a whole batch: if adding the new packs would exceed the limit, none of the new packs in that request are subscribed and the stream terminates with `ResourceExhausted`. Duplicate names and ACKs for already-subscribed packs do not consume quota. |
 
 The gRPC endpoint always uses mTLS. It loads the certificate and CA from the
 bundle at `[MTLS].pem`. Envoy (or `certdx_client` in gRPC mode) presents a
@@ -203,6 +204,8 @@ The config is checked on startup; any failure aborts the process.
 - `ACME provider not supported: <x>` — see the table above.
 - `ACME keyType "<x>" not supported, use "p384" or "p256"` — set `ACME.keyType`
   to `"p384"` or `"p256"` (or omit it for the `"p384"` default).
+- `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
+  set `0` to use the default, or pass a positive integer.
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.
 - `no server mode enabled` — enable `HttpServer` or `GRPCSDSServer`.
 - `DnsProvider Cloudflare: set email and apiKey, or authToken and zoneToken` —
