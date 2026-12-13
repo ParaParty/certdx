@@ -43,7 +43,7 @@ The configuration is a TOML file. Top-level sections:
 | `challengeType` | string | `"dns"` | `dns` or `http`. |
 | `certLifeTime` | duration string | `"168h"` | Lifetime of issued certificates the server requests/tracks. At least `48h`; `certLifeTime + renewTimeLeft` must not exceed 90 days. |
 | `renewTimeLeft` | duration string | `"24h"` | Renew when remaining lifetime drops below this. At least `4h` and shorter than `certLifeTime`. The renewal check runs every `renewTimeLeft / 4`. |
-| `allowedDomains` | string list | *(required)* | Root domains the server is allowed to issue. Requests for domains outside this list are rejected. |
+| `allowedDomains` | string list | *(required)* | Root domains the server is allowed to issue. Requests for domains outside this list are rejected. Requests whose names are not valid DNS names (or carry more than 100 names) are rejected before this check: HTTP answers `400`, gRPC SDS ends the stream with `InvalidArgument`. |
 
 Supported ACME providers:
 
@@ -189,6 +189,9 @@ local installs, or `--data-dir` / `CERTDX_DATA_DIR` when set):
 The config is checked on startup; any failure aborts the process.
 
 - `AllowedDomains is empty` — set `ACME.allowedDomains`.
+- `AllowedDomains: invalid domain name: ...` / `HttpServer: names: invalid domain name: ...`
+  — every entry must be a plain DNS name (letters, digits, `-`, labels of
+  1–63 characters; a wildcard only as a leading `*.`).
 - `challenge type: <x> not supported` — must be `dns` or `http`.
 - `ACME provider not supported: <x>` — see the table above.
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.

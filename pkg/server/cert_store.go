@@ -66,6 +66,10 @@ func (s *CertStore) Load() error {
 			logging.Info("Discarding expired cert for domains: %v", entry.Domains)
 			continue
 		}
+		if err := domain.ValidateNames(entry.Domains); err != nil {
+			logging.Warn("Discarding cached cert with invalid domains %q: %s", entry.Domains, err)
+			continue
+		}
 		entry.Domains = domain.Canonical(entry.Domains)
 		s.entries[domain.AsKey(entry.Domains)] = entry
 	}

@@ -112,10 +112,14 @@ func (m *CertDXCaddyDaemon) Provision(ctx caddy.Context) error {
 	}
 
 	for certID, domains := range m.CertificateDefs {
-		domains = domain.Canonical(domains)
 		if len(domains) == 0 {
 			return fmt.Errorf("certificate %q has no domains", certID)
 		}
+		// Validated as written, before Canonical can drop blank names.
+		if err := domain.ValidateNames(domains); err != nil {
+			return fmt.Errorf("certificate %q: %w", certID, err)
+		}
+		domains = domain.Canonical(domains)
 		// CertDXTls derives its lookup key from the stored domains.
 		m.CertificateDefs[certID] = domains
 		if err := m.certDXDaemon.AddCertToWatch(certID, domains); err != nil {

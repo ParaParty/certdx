@@ -65,6 +65,13 @@ term enters the codebase.
   `certdx_server` is willing to issue under. Any cert request whose
   domains aren't all subdomains of this list is rejected with
   `domain.ErrNotAllowed`.
+- **Name validation** (`domain.ValidateNames`): the syntax check every
+  requested domain set passes before the allow-list: lowercase LDH labels
+  of 1–63 characters, at most 253 characters per name, a wildcard only as
+  the whole first label, and at most `domain.MaxNamesPerCert` (100)
+  names. Failures wrap `domain.ErrInvalidName`; the HTTP API answers 400,
+  SDS ends the stream with `InvalidArgument`, and `cache.json` entries
+  that fail it are dropped on load.
 - **Provider** (`ACME.provider`): the ACME directory to use — `r3`,
   `r3test`, `google`, `googletest`, or the in-process `mock`. The list
   and URL lookup live in `pkg/acme/acmeproviders/`.

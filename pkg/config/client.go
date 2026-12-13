@@ -254,10 +254,15 @@ type ClientCertificate struct {
 }
 
 func (c *ClientCertificate) Validate(options *validatingConfiguration) error {
-	c.Domains = domain.Canonical(c.Domains)
 	if len(c.Domains) == 0 || c.Name == "" {
 		return fmt.Errorf("wrong certificate configuration for %s", c.Name)
 	}
+	// Validate the list as written: Canonical drops blank names and a
+	// trailing dot, which would hide entries like "" or "example.com..".
+	if err := domain.ValidateNames(c.Domains); err != nil {
+		return fmt.Errorf("certificate %s: %w", c.Name, err)
+	}
+	c.Domains = domain.Canonical(c.Domains)
 	if len(c.Actions) == 0 && !options.acceptEmptyUpdateActions {
 		return fmt.Errorf("certificate %s has no update action configured", c.Name)
 	}

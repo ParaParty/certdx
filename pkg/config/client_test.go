@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"pkg.para.party/certdx/pkg/domain"
 )
 
 func TestClientConfigValidateUnsupportedMode(t *testing.T) {
@@ -323,5 +326,23 @@ func TestClientConfigValidateMultipleErrors(t *testing.T) {
 	}
 	if !strings.Contains(msg, "no certificate configured") {
 		t.Errorf("missing no certificate configured error in: %s", msg)
+	}
+}
+
+func TestClientCertificateValidateRejectsInvalidNames(t *testing.T) {
+	for _, domains := range [][]string{
+		{"a.example.com\x00b.example.com"},
+		{"exa mple.com"},
+		{"*.*.example.com"},
+		// Canonical would drop or fix these; they must be rejected first.
+		{"example.com", ""},
+		{"example.com", "."},
+		{"example.com.."},
+		{"\u212a.example.com"},
+	} {
+		c := &ClientCertificate{Name: "x", Domains: domains}
+		if err := c.Validate(&validatingConfiguration{acceptEmptyUpdateActions: true}); !errors.Is(err, domain.ErrInvalidName) {
+			t.Fatalf("domains %q: err = %v, want ErrInvalidName", domains, err)
+		}
 	}
 }

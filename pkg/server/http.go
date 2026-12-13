@@ -110,6 +110,11 @@ func (s *CertDXServer) handleCertReq(w *http.ResponseWriter, r *http.Request) {
 		goto ERR
 	}
 
+	if err = domain.ValidateNames(req.Domains); err != nil {
+		err = fmt.Errorf("%w: %w", errBadRequest, err)
+		goto ERR
+	}
+
 	if !domain.AllAllowed(s.Config.ACME.AllowedDomains, req.Domains) {
 		// Wrap the sentinel so the response handler below can branch on
 		// errors.Is — same pattern as the SDS path, instead of two

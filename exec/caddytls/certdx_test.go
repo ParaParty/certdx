@@ -3,6 +3,7 @@ package caddytls
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
 
 	"pkg.para.party/certdx/pkg/config"
+	"pkg.para.party/certdx/pkg/domain"
 )
 
 func TestJSONConfigKeepsDefaults(t *testing.T) {
@@ -90,5 +92,58 @@ func TestCaddyfileDomainsNotAllowedFailover(t *testing.T) {
 				t.Fatalf("client failover = %v, want %v", got, testCase.want)
 			}
 		})
+	}
+}
+
+// Certificate definitions from the Caddyfile are validated as written,
+// before canonicalization could drop a blank name or a second trailing dot.
+func TestProvisionRejectsInvalidCertificateDomains(t *testing.T) {
+	for _, domains := range [][]string{
+		{"example.com", ""},
+		{"example.com", "."},
+		{"example.com.."},
+		{"a.example.com\x00b.example.com"},
+		{"K.example.com"},
+	} {
+		module := MakeCertDXCaddyDaemon()
+		module.Http.MainServer.Url = "https://main.example/api"
+		module.Http.MainServer.Token = "test-token"
+		module.CertificateDefs["site"] = domains
+
+		ctx, cancel := caddy.NewContext(caddy.Context{Context: context.Background()})
+		err := module.Provision(ctx)
+		cancel()
+		if !errors.Is(err, domain.ErrInvalidName) {
+			t.Errorf("domains %q: Provision err = %v, want ErrInvalidName", domains, err)
+		}
+	}
+}
+
+func TestCaddyfileCertificateDomainsAreValidated(t *testing.T) {
+	input := `certdx {
+	mode http
+	http {
+		main_server {
+			url https://main.example/api
+			token test-token
+		}
+	}
+	certificate site {
+		example.com
+		example.com..
+	}
+}`
+	parsed, err := parseCertDXGlobalOptions(caddyfile.NewTestDispenser(input), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := MakeCertDXCaddyDaemon()
+	if err := json.Unmarshal(parsed.(httpcaddyfile.App).Value, module); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := caddy.NewContext(caddy.Context{Context: context.Background()})
+	defer cancel()
+	if err := module.Provision(ctx); !errors.Is(err, domain.ErrInvalidName) {
+		t.Fatalf("Provision err = %v, want ErrInvalidName", err)
 	}
 }

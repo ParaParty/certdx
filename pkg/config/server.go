@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"pkg.para.party/certdx/pkg/acme/acmeproviders"
+	"pkg.para.party/certdx/pkg/domain"
 	"pkg.para.party/certdx/pkg/paths"
 )
 
@@ -144,6 +145,11 @@ type ACMEConfig struct {
 func (c *ACMEConfig) Validate() error {
 	if len(c.AllowedDomains) == 0 {
 		return fmt.Errorf("AllowedDomains is empty")
+	}
+	for _, d := range c.AllowedDomains {
+		if err := domain.ValidateName(d); err != nil {
+			return fmt.Errorf("AllowedDomains: %w", err)
+		}
 	}
 
 	if acmeproviders.IsMock(c.Provider) {
@@ -315,6 +321,11 @@ func (c *HttpServerConfig) Validate() error {
 
 	if c.Secure && len(c.Names) == 0 {
 		return fmt.Errorf("secure http server with no name")
+	}
+	if c.Secure {
+		if err := domain.ValidateNames(c.Names); err != nil {
+			return fmt.Errorf("HttpServer: names: %w", err)
+		}
 	}
 
 	if c.AuthMethod != HTTP_AUTH_TOKEN && c.AuthMethod != HTTP_AUTH_MTLS {
