@@ -60,6 +60,20 @@ term enters the codebase.
 - **Snapshot**: an atomic read of `(cert, version)` from a cache entry.
   Always read the pair via `entry.Snapshot()` rather than separately, so
   callers don't observe a torn pair across a renewal.
+- **Certificate verification**: validation applied before caching or
+  delivering a certificate (exact normalized DNS SAN equality, no
+  IP/URI/email SANs, `serverAuth` EKU, validity window, and chain check).
+  Distinguishes two chain levels:
+  - **Structural chain check** (default when `Common.trustedRoots` is
+    empty): checks only adjacent signature linkage (`CheckSignatureFrom`)
+    among the certificates provided; detects broken links or misordering
+    between provided certificates, but **cannot prove chain completeness or
+    trust** (a missing trailing intermediate or lone self-signed leaf can
+    still pass).
+  - **Trust chain verification** (optional via `Common.trustedRoots`, a
+    list of `"system"` and/or public-root PEM file paths): requires
+    building a valid path (`x509.Verify`) to at least one configured
+    trusted root CA.
 
 ## ACME
 

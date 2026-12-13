@@ -19,7 +19,8 @@ Reference:
 Upgrading:
 
 - [Breaking changes in v0.11.0](breaking-changes-v0.11.0.md) — default
-  ECDSA P-384 keys and server issuance/SDS limits.
+  ECDSA P-384 keys, server issuance/SDS limits, and client certificate
+  verification.
 - [Breaking changes since v0.7.0](breaking-changes-v0.8.0.md) — stricter
   config validation.
 - [Breaking changes since v0.6.0](breaking-changes-v0.7.0.md) — update

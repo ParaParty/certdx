@@ -127,12 +127,34 @@ and server capacity:
   of new sets one client requests at startup; raising `maxPacksPerStream`
   alone does not help.
 
-## Stricter server certificate verification
+## Stricter server and client certificate verification
 
-`certdx_server` now verifies certificates before caching or serving them:
+Both `certdx_server` and consumers (`certdx_client` and the Caddy plugin)
+now verify certificates before caching or serving them:
 
 - **Server-side verification**: `certdx_server` verifies newly issued
   certificates and cached `cache.json` entries loaded at startup for exact
   DNS SAN equality, keypair match, and `serverAuth` EKU (or no EKU
   extension). Invalid cached entries are discarded at startup and re-issued
   on demand.
+- **Client-side verification**: `certdx_client` and the Caddy plugin check
+  exact DNS SAN equality (no extra or missing SANs, and no IP, URI, or email
+  SANs), `serverAuth` EKU (or omitted), validity window
+  (`NotBefore <= now < NotAfter`), and chain validity:
+  - **Structural chain check** (default, `Common.trustedRoots` omitted /
+    `[]`): checks adjacent signature linkage only among the certificates
+    provided; it **cannot prove chain completeness or trust** (for example,
+    a missing trailing intermediate or a lone self-signed leaf can still
+    pass).
+  - **Trust chain verification** (optional): set
+    `Common.trustedRoots = ["system"]` and/or paths to PEM files containing
+    **public root certificates only** (for example
+    `["system", "/etc/certdx/trusted-roots.pem"]`; in Caddyfile,
+    `trusted_roots system /etc/certdx/trusted-roots.pem`; never copy
+    `mtls/ca.pem` or any private key) to require a valid path to at least
+    one configured trusted root CA.
+- Certificates that fail client verification are no longer written to disk
+  or reloaded: HTTP `--quit` exits with status `1`, gRPC SDS responds with a
+  NACK (preserving the previous valid certificate and not signaling
+  main-server recovery), and locally saved certificates loaded at startup
+  must pass verification before being served.
