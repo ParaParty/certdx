@@ -93,3 +93,16 @@ For mTLS bundles, pass `--key-type p256` to `certdx_tools make-ca`,
     `--quit` exits `1`; daemon mode logs an error and keeps running).
   In both cases, always verify the live certificate fingerprint on the cloud
   endpoint rather than relying solely on the action's exit status.
+
+## Server issuance and SDS limits
+
+`certdx_server` now enforces default resource bounds to protect ACME quotas
+and server capacity:
+
+- **`[gRPCSDSServer].maxPacksPerStream`** (default `256`): cumulative
+  maximum number of subscribed certificate packs per SDS stream (`0` uses
+  the default; negative values fail startup validation). Each request is
+  pre-checked as a batch; exceeding the limit rejects the entire batch
+  without subscribing any new packs and closes the stream with
+  `ResourceExhausted`. Raise this value if a single Envoy or gRPC client
+  legitimately subscribes to more than 256 packs on one stream.

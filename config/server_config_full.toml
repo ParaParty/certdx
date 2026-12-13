@@ -110,5 +110,5 @@ token = "KFCCrazyThursdayVMe50"
 [gRPCSDSServer]
 enabled = true
 listen = ":11451"
-# Most cert packs one SDS stream may subscribe to (default 256)
+# Cumulative max subscribed cert packs per SDS stream (0 uses default 256)
 maxPacksPerStream = 256
