@@ -14,6 +14,7 @@ Reference:
 - [Caddy plugin](caddytls.md) — Caddyfile syntax.
 - [Tools](tools.md) — `certdx_tools` subcommands.
 - [Docker](docker.md) — the container image and how to run it.
+- [Release process](release.md) — tagging, `release/build.py`, packages, and container publishing.
 
 Upgrading:
 
