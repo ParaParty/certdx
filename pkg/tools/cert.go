@@ -42,12 +42,21 @@ var defaultNotAfter = time.Date(2100, time.January, 1, 0, 0, 0, 0, time.UTC)
 // now is the issuance clock, swapped out by tests.
 var now = time.Now
 
+// Key types accepted by WithKeyType.
+const (
+	KeyTypeP384 = "p384"
+	KeyTypeP256 = "p256"
+)
+
 // certOptions carries the tunable issuance parameters.
 type certOptions struct {
 	// lifetime, when non-zero, replaces defaultNotAfter with issuance
 	// time + lifetime.
 	lifetime time.Duration
-	err      error
+	// curve is the curve of the generated key; P-384 unless WithKeyType
+	// asks for P-256.
+	curve elliptic.Curve
+	err   error
 }
 
 // CertOption customizes certificate issuance. Passing none keeps the
@@ -66,8 +75,24 @@ func WithLifetime(d time.Duration) CertOption {
 	}
 }
 
+// WithKeyType selects the curve of the generated key: KeyTypeP384 (the
+// default) or KeyTypeP256, for peers that cannot use P-384 yet. Any
+// other value is an error.
+func WithKeyType(keyType string) CertOption {
+	return func(o *certOptions) {
+		switch keyType {
+		case KeyTypeP384:
+			o.curve = elliptic.P384()
+		case KeyTypeP256:
+			o.curve = elliptic.P256()
+		default:
+			o.err = fmt.Errorf("key type %q not supported, use %q or %q", keyType, KeyTypeP384, KeyTypeP256)
+		}
+	}
+}
+
 func buildOptions(opts []CertOption) (certOptions, error) {
-	var o certOptions
+	o := certOptions{curve: elliptic.P384()}
 	for _, apply := range opts {
 		apply(&o)
 	}
@@ -120,7 +145,7 @@ func MakeCA(organization, commonName string, opts ...CertOption) error {
 		return fmt.Errorf("CA file already exists: %s", caPath)
 	}
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(o.curve, rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generating CA key: %w", err)
 	}
@@ -143,9 +168,10 @@ func MakeCA(organization, commonName string, opts ...CertOption) error {
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		BasicConstraintsValid: true,
 		// This CA only ever signs entity certs; forbid intermediates.
-		MaxPathLen:         0,
-		MaxPathLenZero:     true,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		// SignatureAlgorithm is left to Go, which matches the hash to
+		// the key: ECDSA-SHA384 for P-384, ECDSA-SHA256 for P-256.
+		MaxPathLen:     0,
+		MaxPathLenZero: true,
 	}
 
 	caBytes, err := x509.CreateCertificate(rand.Reader, ca, ca, &priv.PublicKey, priv)
@@ -272,7 +298,7 @@ func makeCert(bundlePath, organization, commonName string,
 
 	dnsNames, ipAddresses := splitIPsAndDNS(domains)
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(o.curve, rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generating key: %w", err)
 	}
@@ -318,6 +344,8 @@ func makeCert(bundlePath, organization, commonName string,
 		SubjectKeyId: skid,
 	}
 
+	// The signature follows the CA key, so a P-256 CA from an earlier
+	// version keeps signing with ECDSA-SHA256, also over a P-384 leaf.
 	certBytes, err := x509.CreateCertificate(rand.Reader, cert, caCert, &priv.PublicKey, caKey)
 	if err != nil {
 		return fmt.Errorf("signing certificate: %w", err)

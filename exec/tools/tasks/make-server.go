@@ -15,6 +15,7 @@ func MakeServer(name string, args []string) error {
 		org        = fs.StringP("organization", "o", "CertDX Private", "Subject Organization")
 		commonName = fs.StringP("common-name", "c", "CertDX Secret Discovery Service", "Subject Common Name")
 		validFor   = registerValidForFlag(fs)
+		keyType    = registerKeyTypeFlag(fs)
 		dataDir    = registerDataDirFlag(fs)
 		help       = fs.BoolP("help", "h", false, "Print help")
 	)
@@ -38,6 +39,7 @@ func MakeServer(name string, args []string) error {
 	if err != nil {
 		return err
 	}
+	opts = append(opts, keyTypeOptions(*keyType)...)
 
 	applyDataDir(*dataDir)
 

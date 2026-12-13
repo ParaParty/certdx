@@ -30,3 +30,25 @@ func TestValidForOptions(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyTypeFlag(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "p384"},
+		{[]string{"--key-type", "p256"}, "p256"},
+	} {
+		fs := newFlagSet("test")
+		keyType := registerKeyTypeFlag(fs)
+		if err := fs.Parse(c.args); err != nil {
+			t.Fatalf("parse %v: %v", c.args, err)
+		}
+		if *keyType != c.want {
+			t.Errorf("%v: key type = %q, want %q", c.args, *keyType, c.want)
+		}
+		if n := len(keyTypeOptions(*keyType)); n != 1 {
+			t.Errorf("%v: got %d options, want 1", c.args, n)
+		}
+	}
+}
