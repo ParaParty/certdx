@@ -7,9 +7,12 @@ Wants=network-online.target
 Type=simple
 User=root
 WorkingDirectory=/opt/certdx
-ExecStart=/opt/certdx/certdx_server --conf /opt/certdx/config/server_config.toml --log /tmp/certdx-server.log
+ExecStart=/opt/certdx/certdx_server --conf /opt/certdx/config/server_config.toml
 Restart=always
 RestartSec=3
+StandardOutput=journal
+StandardError=journal
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

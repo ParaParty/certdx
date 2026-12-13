@@ -226,8 +226,13 @@ covered by one of the certificate's `domains`:
 Only `kubernetes.io/tls` secrets are listed (a `type=kubernetes.io/tls`
 field selector), so other secrets never leave the apiserver.
 
-The service account needs cluster-wide `list`, `get` and `update` on
-secrets:
+On each renewal the client lists `kubernetes.io/tls` secrets across all
+namespaces (`Secrets("")`, without using a watch), so `list` requires
+cluster scope (a namespace-scoped `Role` alone will fail with 403 on
+`list`), while `get` and `update` only need to cover the namespaces
+containing target secrets. When bound with a `ClusterRoleBinding` (such as
+`config/kubernetes/clusterrolebinding-client.yaml`), the example
+`ClusterRole` grants all three permissions cluster-wide:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -239,6 +244,17 @@ rules:
       resources: ["secrets"]
       verbs: ["list", "get", "update"]
 ```
+
+> **Multi-tenant warning:** Cluster-wide `list` on `secrets` grants read
+> access to all Secret contents in the cluster. The API server applies the
+> client's `type=kubernetes.io/tls` field selector to this list request, but
+> it is not an RBAC boundary: a caller with cluster-wide `list` permission
+> can omit it. Because matching runs across all namespaces on each update,
+> any user who can create or annotate a `kubernetes.io/tls` secret can cause
+> certdx to write the matching private key (for certificates that enable the
+> `kubernetes` action) into that secret; reading the key still requires
+> permission to read or mount that secret. Avoid distributing wildcard
+> certificates with the `kubernetes` action in multi-tenant clusters.
 
 ### `[[Profile.TencentCloud]]` / `[[Profile.AliESA]]` / `[[Profile.Kubernetes]]`
 
