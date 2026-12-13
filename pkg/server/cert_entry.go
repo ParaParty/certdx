@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,14 +50,32 @@ type certEntry struct {
 	lastErr error
 }
 
+// cacheKey identifies a canonical domain set inside the server. Each name
+// is written as "<length>:<name>", so distinct lists always encode to
+// distinct keys whatever bytes the names hold. domain.Key is not used: it
+// hashes names joined by NUL, which a name containing NUL can collide with
+// (security audit V1), and it is public API the client keeps using.
+type cacheKey string
+
+// makeCacheKey encodes domains as given; pass domain.Canonical output.
+func makeCacheKey(domains []string) cacheKey {
+	var b strings.Builder
+	for _, d := range domains {
+		b.WriteString(strconv.Itoa(len(d)))
+		b.WriteByte(':')
+		b.WriteString(d)
+	}
+	return cacheKey(b.String())
+}
+
 type certCache struct {
-	entries map[domain.Key]*certEntry
+	entries map[cacheKey]*certEntry
 	mutex   sync.Mutex
 }
 
 func makeCertCache() certCache {
 	return certCache{
-		entries: make(map[domain.Key]*certEntry),
+		entries: make(map[cacheKey]*certEntry),
 	}
 }
 
@@ -73,9 +94,14 @@ func (c *certCache) getNoLock(domains []string) (*certEntry, error) {
 		return nil, ErrNoDomains
 	}
 
-	entryKey := domain.AsKey(domains)
+	entryKey := makeCacheKey(domains)
 	entry, ok := c.entries[entryKey]
 	if ok {
+		// Cannot happen with an injective key; guards against a future
+		// key change handing one set's certificate to another.
+		if !slices.Equal(entry.domains, domains) {
+			return nil, fmt.Errorf("cache entry for %q holds domains %q", domains, entry.domains)
+		}
 		return entry, nil
 	}
 

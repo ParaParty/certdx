@@ -19,14 +19,14 @@ func makeTempCertStore(t *testing.T) *CertStore {
 	t.Helper()
 	return &CertStore{
 		path:    filepath.Join(t.TempDir(), "cache.json"),
-		entries: make(map[domain.Key]*certStoreEntry),
+		entries: make(map[cacheKey]*certStoreEntry),
 	}
 }
 
 // reloadCertStore reads back what is on disk at cs.path.
 func reloadCertStore(t *testing.T, cs *CertStore) *CertStore {
 	t.Helper()
-	cs2 := &CertStore{path: cs.path, entries: make(map[domain.Key]*certStoreEntry)}
+	cs2 := &CertStore{path: cs.path, entries: make(map[cacheKey]*certStoreEntry)}
 	if err := cs2.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestCertStoreLoadValid(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 
-	key := domain.AsKey([]string{"example.com"})
+	key := makeCacheKey([]string{"example.com"})
 	loaded, ok := cs.entries[key]
 	if !ok {
 		t.Fatal("entry not found after load")
@@ -131,7 +131,7 @@ func TestCertStoreLoadCanonicalizesLegacyEntries(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	want := []string{"example.com", "www.example.com"}
-	loaded, ok := cs.entries[domain.AsKey(want)]
+	loaded, ok := cs.entries[makeCacheKey(want)]
 	if !ok {
 		t.Fatal("legacy entry not keyed by its canonical domain set")
 	}
@@ -167,7 +167,7 @@ func TestCertStoreSaveAndLoad(t *testing.T) {
 
 	// Reload into a fresh store.
 	cs2 := reloadCertStore(t, cs)
-	key := domain.AsKey([]string{"a.com", "b.com"})
+	key := makeCacheKey([]string{"a.com", "b.com"})
 	loaded, ok := cs2.entries[key]
 	if !ok {
 		t.Fatal("entry not found after reload")
@@ -209,7 +209,7 @@ func TestRenewPersistsCert(t *testing.T) {
 		t.Fatalf("renew: obtained=%v err=%v", obtained, err)
 	}
 
-	if _, ok := reloadCertStore(t, s.certStore).entries[domain.AsKey([]string{"example.com"})]; !ok {
+	if _, ok := reloadCertStore(t, s.certStore).entries[makeCacheKey([]string{"example.com"})]; !ok {
 		t.Fatal("obtained cert was not persisted")
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -24,7 +26,7 @@ type CertStore struct {
 	path string
 
 	mu      sync.Mutex // serializes saveEntry
-	entries map[domain.Key]*certStoreEntry
+	entries map[cacheKey]*certStoreEntry
 }
 
 // NewCertStore constructs a CertStore backed by the default cache.json path.
@@ -35,50 +37,92 @@ func NewCertStore() (*CertStore, error) {
 	}
 	return &CertStore{
 		path:    path,
-		entries: make(map[domain.Key]*certStoreEntry),
+		entries: make(map[cacheKey]*certStoreEntry),
 	}, nil
 }
 
 // Load reads and unmarshals the persisted certificate store. It returns
 // os.ErrNotExist when the backing file hasn't been created yet.
-// Expired certificates are discarded and domain keys are re-generated
-// so that entries written by a previous key algorithm are migrated.
+// Expired certificates and entries with invalid domains are discarded,
+// and keys are re-generated from each entry's domains, so the keys
+// written in the file are never trusted. Load never writes the file:
+// read-only callers such as certdx_tools show-certs use it too.
 func (s *CertStore) Load() error {
+	_, err := s.load()
+	return err
+}
+
+// load is Load that also reports how many stored entries it discarded,
+// so server startup can rewrite the file without them.
+func (s *CertStore) load() (dropped int, err error) {
 	if !paths.FileExists(s.path) {
-		return os.ErrNotExist
+		return 0, os.ErrNotExist
 	}
 
 	cfile, err := os.ReadFile(s.path)
 	if err != nil {
-		return fmt.Errorf("opening cert store: %w", err)
+		return 0, fmt.Errorf("opening cert store: %w", err)
 	}
 
-	var raw map[domain.Key]*certStoreEntry
+	// The file's keys are ignored; see save for what they hold.
+	var raw map[string]*certStoreEntry
 	if err := json.Unmarshal(cfile, &raw); err != nil {
-		return fmt.Errorf("unmarshaling cert store: %w", err)
+		return 0, fmt.Errorf("unmarshaling cert store: %w", err)
 	}
 
 	for _, entry := range raw {
 		if entry == nil {
+			dropped++
 			continue
 		}
 		if !entry.Cert.IsValid() {
 			logging.Info("Discarding expired cert for domains: %v", entry.Domains)
+			dropped++
 			continue
 		}
 		if err := domain.ValidateNames(entry.Domains); err != nil {
 			logging.Warn("Discarding cached cert with invalid domains %q: %s", entry.Domains, err)
+			dropped++
 			continue
 		}
 		entry.Domains = domain.Canonical(entry.Domains)
-		s.entries[domain.AsKey(entry.Domains)] = entry
+		key := makeCacheKey(entry.Domains)
+		if _, dup := s.entries[key]; dup {
+			// Two stored entries for one canonical set; keep one.
+			dropped++
+		}
+		s.entries[key] = entry
 	}
 
-	return nil
+	return dropped, nil
 }
 
+// rewrite saves the loaded entries back to the file, dropping whatever
+// load discarded. Only server startup calls it.
+func (s *CertStore) rewrite() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.save()
+}
+
+// save writes every entry to the file. The file stays a JSON object keyed
+// by decimal integers, the format of v0.10.0 and earlier, so an older
+// certdx_server rolled back onto it still loads every entry instead of
+// discarding the cache and re-ordering all certificates. The integers are
+// just 1..n in key order: unique, so no entry overwrites another, and
+// never read back.
 func (s *CertStore) save() error {
-	jsonBytes, err := json.Marshal(s.entries)
+	keys := make([]cacheKey, 0, len(s.entries))
+	for k := range s.entries {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make(map[string]*certStoreEntry, len(keys))
+	for i, k := range keys {
+		out[strconv.Itoa(i+1)] = s.entries[k]
+	}
+
+	jsonBytes, err := json.Marshal(out)
 	if err != nil {
 		return fmt.Errorf("marshal cert store: %w", err)
 	}
@@ -94,7 +138,7 @@ func (s *CertStore) save() error {
 func (s *CertStore) saveEntry(fe *certStoreEntry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.entries[domain.AsKey(fe.Domains)] = fe
+	s.entries[makeCacheKey(fe.Domains)] = fe
 	return s.save()
 }
 
