@@ -13,9 +13,11 @@ import (
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	secretv3 "github.com/envoyproxy/go-control-plane/envoy/service/secret/v3"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
 	"pkg.para.party/certdx/pkg/domain"
 	"pkg.para.party/certdx/pkg/logging"
@@ -141,6 +143,9 @@ func (s *sdsStream) handleRequest(req *discoveryv3.DiscoveryRequest) error {
 		domains, err := s.packDomains(req, name)
 		if err != nil {
 			return err
+		}
+		if err := domain.ValidateNames(domains); err != nil {
+			return status.Errorf(codes.InvalidArgument, "cert pack %s: %s", name, err)
 		}
 		if !domain.AllAllowed(s.sds.cdxsrv.Config.ACME.AllowedDomains, domains) {
 			return fmt.Errorf("domains %v: %w", domains, domain.ErrNotAllowed)
