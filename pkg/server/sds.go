@@ -134,11 +134,23 @@ func (s *sdsStream) handleRequest(req *discoveryv3.DiscoveryRequest) error {
 		return fmt.Errorf("unexpected resource type: expect %q but requested %q", typeUrl, req.TypeUrl)
 	}
 
+	// Check every pack this request adds before creating, ordering or
+	// subscribing anything, so a rejected request leaves no state behind.
+	type newPack struct {
+		name    string
+		domains []string
+	}
+	var added []newPack
+	requested := make(map[string]bool, len(req.ResourceNames))
 	for _, name := range req.ResourceNames {
 		if p, ok := s.packs[name]; ok {
 			s.logResponse(p, req)
 			continue
 		}
+		if requested[name] {
+			continue
+		}
+		requested[name] = true
 
 		domains, err := s.packDomains(req, name)
 		if err != nil {
@@ -150,7 +162,18 @@ func (s *sdsStream) handleRequest(req *discoveryv3.DiscoveryRequest) error {
 		if !domain.AllAllowed(s.sds.cdxsrv.Config.ACME.AllowedDomains, domains) {
 			return fmt.Errorf("domains %v: %w", domains, domain.ErrNotAllowed)
 		}
-		entry, err := s.sds.cdxsrv.certCache.get(domains)
+		added = append(added, newPack{name: name, domains: domains})
+	}
+	// Counted over the stream's lifetime, so splitting packs across
+	// requests does not get around it.
+	if limit := s.sds.cdxsrv.Config.GRPCSDSServer.MaxPacksPerStream; len(s.packs)+len(added) > limit {
+		return status.Errorf(codes.ResourceExhausted, "stream from %s would hold %d cert packs, at most %d allowed",
+			s.peer, len(s.packs)+len(added), limit)
+	}
+
+	for _, np := range added {
+		name := np.name
+		entry, err := s.sds.cdxsrv.certCache.get(np.domains)
 		if err != nil {
 			return fmt.Errorf("cert pack %s: %w", name, err)
 		}

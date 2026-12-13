@@ -379,14 +379,27 @@ func (c *HttpServerConfig) Validate() error {
 	return nil
 }
 
+// DefaultMaxPacksPerStream is the default GRPCServerConfig.MaxPacksPerStream.
+const DefaultMaxPacksPerStream = 256
+
 type GRPCServerConfig struct {
 	Enabled bool   `toml:"enabled" json:"enabled,omitempty"`
 	Listen  string `toml:"listen" json:"listen,omitempty"`
+	// MaxPacksPerStream caps how many cert packs one SDS stream may
+	// subscribe to over its lifetime; 0 means DefaultMaxPacksPerStream.
+	MaxPacksPerStream int `toml:"maxPacksPerStream" json:"max_packs_per_stream,omitempty"`
 }
 
 func (c *GRPCServerConfig) Validate() error {
 	if !c.Enabled {
 		return nil
+	}
+
+	switch {
+	case c.MaxPacksPerStream < 0:
+		return fmt.Errorf("gRPCSDSServer: maxPacksPerStream must not be negative, got %d", c.MaxPacksPerStream)
+	case c.MaxPacksPerStream == 0:
+		c.MaxPacksPerStream = DefaultMaxPacksPerStream
 	}
 
 	return nil
@@ -435,7 +448,8 @@ func (c *ServerConfig) SetDefault() {
 	}
 
 	c.GRPCSDSServer = GRPCServerConfig{
-		Enabled: false,
-		Listen:  ":10002",
+		Enabled:           false,
+		Listen:            ":10002",
+		MaxPacksPerStream: DefaultMaxPacksPerStream,
 	}
 }

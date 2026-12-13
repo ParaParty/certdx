@@ -167,6 +167,7 @@ Generate the bundle with `certdx_tools` (`make-ca`, `make-server`,
 | --- | --- | --- | --- |
 | `enabled` | bool | `false` | Enable the gRPC SDS server. |
 | `listen` | string | `":10002"` | Listen address |
+| `maxPacksPerStream` | int | `256` | Most cert packs one SDS stream may subscribe to over its lifetime. A request that would go past it subscribes to none of its new packs, and the stream ends with `ResourceExhausted`. |
 
 The gRPC endpoint always uses mTLS. It loads the certificate and CA from the
 bundle at `[MTLS].pem`. Envoy (or `certdx_client` in gRPC mode) presents a
