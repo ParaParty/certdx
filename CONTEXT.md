@@ -106,22 +106,26 @@ term enters the codebase.
 
 Path resolution is owned by `pkg/paths`. Two install modes:
 
-- **FHS**: linux + unresolved exe path in `/usr/bin/*` or `/usr/sbin/*`.
-  Config under `/etc/certdx/`, state (`mtls/`, `private/`, `cache.json`)
-  under `/var/lib/certdx/`.
-- **Local**: everything else. Config under `<exeDir>/config/`, state
-  next to the resolved binary.
+- **FHS**: linux + executable directory in `/usr/bin`, `/usr/sbin`,
+  `/usr/local/bin`, or `/usr/local/sbin`. Config root is `/etc/certdx/`
+  (holds `mtls/`), and state root is `/var/lib/certdx/` (holds
+  `private/` and `cache.json`).
+- **Local**: everything else. Both config and state roots default to the
+  directory containing the resolved binary (symlinks evaluated).
 
-`--data-dir <path>` (or `CERTDX_DATA_DIR`) overrides the state root for
-all binaries. `--conf <path>` overrides the config-file location; when
-omitted, the binary uses `<ConfigDir>/{server,client}.toml`.
+`--data-dir <path>` (or `CERTDX_DATA_DIR`) collapses both config and
+state roots onto `<path>` for all binaries that read/write them.
+Config-file location is independent of these roots: `--conf <path>` is
+always required by `certdx_server` and `certdx_client`, with no implicit
+default.
 
-- **`mtls/`**: directory holding mTLS material under the resolved data
+- **`mtls/`**: directory holding mTLS material under the resolved config
   root. Bundle files are `0600`; the directory is `0700`.
-- **`cache.json`**: server's persisted cert store, in the data root.
-  Schema is the JSON encoding of `map[domain.Key]certStoreEntry`.
-- **`private/`**: ACME account private keys under the data root. One key
-  per `(email, provider)` pair, named `<email>_<provider>.key`.
+- **`cache.json`**: server's persisted cert store, under the resolved
+  state root. Schema is the JSON encoding of `map[domain.Key]certStoreEntry`.
+- **`private/`**: ACME account private keys under the resolved state
+  root. One key per `(email, provider)` pair, named
+  `<email>_<provider>.key`.
 - **`mtls/counter.txt`**: next CA serial number. Used only by
   `certdx_tools make-server` / `make-client`.
 
