@@ -3,6 +3,8 @@
 email = ""
 # Supported provider: google googletest r3 r3test
 provider = "r3"
+# Leaf certificate key algorithm: p384 (default) or p256 (compatibility fallback)
+keyType = "p384"
 # dns or http
 challengeType = "dns"
 

@@ -52,6 +52,14 @@ trimmed) so a typo cannot silently overwrite the CA bundle. The name must
 also be a plain file name: values containing `/`, `\`, or equal to `.` /
 `..` are rejected.
 
+Certificates from `make-ca`, `make-server` and `make-client` default to
+ECDSA P-384 keys encoded as PKCS#8 (`PRIVATE KEY`). Pass
+`--key-type p256` if a legacy consumer requires ECDSA P-256. A new P-384
+CA signs with ECDSA-SHA384; an existing P-256 CA remains readable and
+signs newly issued leaves (including P-384 leaves) with ECDSA-SHA256.
+mTLS transport remains pinned to TLS 1.3 and supports mixed P-256/P-384
+chains.
+
 Certificates from `make-ca`, `make-server` and `make-client` are valid
 until 2100-01-01 by default. Pass `--valid-for <duration>` (Go duration
 syntax, e.g. `17520h` for two years) to issue a shorter-lived certificate
@@ -120,6 +128,7 @@ bundle with `0600`.
 | --- | --- | --- |
 | `-o`, `--organization` | `CertDX Private` | Subject `O`. |
 | `-c`, `--common-name` | `CertDX Private Certificate Authority` | Subject `CN`. |
+| `--key-type` | `p384` | Key algorithm: `p384` or `p256`. |
 | `--valid-for` | *(until 2100-01-01)* | Optional validity period, e.g. `87600h`. |
 | `--data-dir` | *(install-mode default)* | Parent directory of `mtls/`. Env: `CERTDX_DATA_DIR`. |
 
@@ -134,6 +143,7 @@ server key + CA cert) signed by the CA. Run after `make-ca`.
 | `-d`, `--dns-names` | yes | Comma-separated SANs. Must include every name a client will dial. |
 | `-o`, `--organization` | | Subject `O`. Default `CertDX Private`. |
 | `-c`, `--common-name` | | Subject `CN`. Default `CertDX Secret Discovery Service`. |
+| `--key-type` | | Key algorithm: `p384` (default) or `p256`. |
 | `--valid-for` | | Validity period, e.g. `17520h`. Default: until 2100-01-01. |
 | `--data-dir` | | Parent directory of `mtls/`. Env: `CERTDX_DATA_DIR`. |
 
@@ -158,6 +168,7 @@ silently overwrite the CA bundle.
 | `-d`, `--dns-names` | | Optional SANs. |
 | `-o`, `--organization` | | Subject `O`. |
 | `-c`, `--common-name` | | Subject `CN`. Default `CertDX Client: <name>`. |
+| `--key-type` | | Key algorithm: `p384` (default) or `p256`. |
 | `--valid-for` | | Validity period, e.g. `17520h`. Default: until 2100-01-01. |
 | `--data-dir` | | Parent directory of `mtls/`. Env: `CERTDX_DATA_DIR`. |
 

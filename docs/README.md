@@ -18,6 +18,8 @@ Reference:
 
 Upgrading:
 
+- [Breaking changes in v0.11.0](breaking-changes-v0.11.0.md) — default
+  ECDSA P-384 keys, P-256 fallback, Envoy/GTS/cloud compatibility notes.
 - [Breaking changes since v0.7.0](breaking-changes-v0.8.0.md) — stricter
   config validation.
 - [Breaking changes since v0.6.0](breaking-changes-v0.7.0.md) — update
