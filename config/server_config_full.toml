@@ -21,10 +21,9 @@ allowedDomains = [
 
 # Global concurrent ACME order cap (excess orders wait; 0 uses default 8)
 maxConcurrentOrders = 8
-# Most cert packs (distinct domain sets) the server holds; clients asking
-# for a new one past it are refused (default 1000)
+# Budget limits for newly seen cert packs (renewals, HttpServer.names, and
+# cache.json startup entries are exempt; 0 uses defaults)
 maxCertPacks = 1000
-# New cert packs clients may add per hour, token bucket (default 60)
 newPacksPerHour = 60
 
 # Google cloud credential, for registering google acme account

@@ -40,14 +40,14 @@ The configuration is a TOML file. Top-level sections:
 | --- | --- | --- | --- |
 | `email` | string | `""` | Email used for ACME account registration. |
 | `provider` | string | `"r3"` | One of `r3`, `r3test`, `google`, `googletest`. |
+| `maxConcurrentOrders` | int | `8` | Global limit on concurrent ACME orders. Excess orders queue instead of being rejected immediately for concurrency (a waiting order can still end if the request is canceled or the server stops). `0` uses the default; negative values fail validation. |
+| `maxCertPacks` | int | `1000` | Maximum total number of cached certificate domain sets on the server. Every cached set counts toward it, but only a client asking for a newly seen set is refused; renewals, repeat requests, `HttpServer.names`, and entries loaded from `cache.json` at startup are never refused. Exceeding returns HTTP `429` or gRPC SDS `ResourceExhausted`. `0` uses the default; negative values fail validation. |
+| `newPacksPerHour` | int | `60` | Token-bucket rate limit on newly seen domain sets created per hour (burst up to the configured value). A request whose new sets do not all fit adds none of them. Same exemptions and `429` / `ResourceExhausted` responses as `maxCertPacks`. `0` uses the default; negative values fail validation. |
 | `keyType` | string | `"p384"` | Leaf certificate key algorithm for newly issued ACME orders (and `mock`): `p384` (ECDSA P-384) or `p256` (ECDSA P-256 fallback). Does not alter existing cached certificates or ACME account keys (new accounts already use P-384). Failed issuances never silently downgrade to `p256`. |
 | `challengeType` | string | `"dns"` | `dns` or `http`. |
 | `certLifeTime` | duration string | `"168h"` | Lifetime of issued certificates the server requests/tracks. At least `48h`; `certLifeTime + renewTimeLeft` must not exceed 90 days. |
 | `renewTimeLeft` | duration string | `"24h"` | Renew when remaining lifetime drops below this. At least `4h` and shorter than `certLifeTime`. The renewal check runs every `renewTimeLeft / 4`. |
 | `allowedDomains` | string list | *(required)* | Root domains the server is allowed to issue. Requests for domains outside this list are rejected. Requests whose names are not valid DNS names (or carry more than 100 names) are rejected before this check: HTTP answers `400`, gRPC SDS ends the stream with `InvalidArgument`. |
-| `maxConcurrentOrders` | int | `8` | Most ACME orders in flight at once, across all domain sets. Further orders wait for one to finish; a waiting HTTP request gives up when its client disconnects. `0` means the default; negative values are rejected at startup. |
-| `maxCertPacks` | int | `1000` | Most cert packs (distinct domain sets) the server holds. Every cached pack counts, including the server's own `HttpServer.names` and packs loaded from `cache.json`, but only a client asking for a new pack is refused: HTTP answers `429`, gRPC SDS ends the stream with `ResourceExhausted`. Packs already cached, and renewals, are never refused. `0` means the default; negative values are rejected at startup. |
-| `newPacksPerHour` | int | `60` | How many new cert packs clients may add per hour (a token bucket holding up to this many, so a burst of that size is allowed). A request whose new packs do not all fit adds none of them; refusals are answered as for `maxCertPacks`. `0` means the default; negative values are rejected at startup. |
 
 Supported ACME providers:
 
@@ -208,6 +208,8 @@ The config is checked on startup; any failure aborts the process.
 - `ACME keyType "<x>" not supported, use "p384" or "p256"` — set `ACME.keyType`
   to `"p384"` or `"p256"` (or omit it for the `"p384"` default).
 - `ACME maxConcurrentOrders must not be negative, got <n>` /
+  `ACME maxCertPacks must not be negative, got <n>` /
+  `ACME newPacksPerHour must not be negative, got <n>` /
   `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
   set `0` to use the default, or pass a positive integer.
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.

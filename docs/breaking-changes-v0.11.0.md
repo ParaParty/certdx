@@ -110,3 +110,19 @@ and server capacity:
   orders globally. Excess orders queue instead of being rejected immediately
   for concurrency (a waiting order can still terminate if the request is
   canceled or the server stops).
+- **`[ACME].maxCertPacks`** (default `1000`) and **`[ACME].newPacksPerHour`**
+  (default `60`): cap the total number of cached domain sets and the hourly
+  creation rate (token bucket) for newly seen domain sets. Every cached set
+  counts toward `maxCertPacks`, but only a client asking for a newly seen
+  set is refused; renewals, repeat requests, the server's own
+  `HttpServer.names`, and entries loaded from `cache.json` at startup are
+  never refused. A request whose new sets do not all fit adds none of them.
+  Exceeding either limit returns HTTP `429` or gRPC SDS `ResourceExhausted`.
+- **Check your cold-start batch before upgrading.** The token bucket holds
+  at most `newPacksPerHour` tokens, so a single request (or an SDS stream's
+  first subscription) that brings more new domain sets than that is refused
+  every time, however long it waits. For example, with the default `60`, an
+  Envoy subscribing to 61 not-yet-cached packs at once is never admitted.
+  Set `newPacksPerHour` (and `maxCertPacks`) to at least the largest number
+  of new sets one client requests at startup; raising `maxPacksPerStream`
+  alone does not help.
