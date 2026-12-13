@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/caddyserver/caddy/v2"
@@ -145,5 +148,43 @@ func TestCaddyfileCertificateDomainsAreValidated(t *testing.T) {
 	defer cancel()
 	if err := module.Provision(ctx); !errors.Is(err, domain.ErrInvalidName) {
 		t.Fatalf("Provision err = %v, want ErrInvalidName", err)
+	}
+}
+
+func TestCaddyfileTrustedRoots(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "trusted-roots.pem")
+	input := `certdx {
+	mode http
+	trusted_roots system ` + missing + `
+	http {
+		main_server {
+			url https://main.example/api
+			token test-token
+		}
+	}
+	certificate site {
+		example.com
+	}
+}`
+	parsed, err := parseCertDXGlobalOptions(caddyfile.NewTestDispenser(input), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := MakeCertDXCaddyDaemon()
+	if err := json.Unmarshal(parsed.(httpcaddyfile.App).Value, module); err != nil {
+		t.Fatal(err)
+	}
+	if got := module.TrustedRoots; !slices.Equal(got, []string{"system", missing}) {
+		t.Fatalf("trusted_roots parsed as %q", got)
+	}
+	// The roots load at provisioning, so a bad path stops Caddy from starting.
+	ctx, cancel := caddy.NewContext(caddy.Context{Context: context.Background()})
+	defer cancel()
+	if err := module.Provision(ctx); err == nil || !strings.Contains(err.Error(), `trustedRoots: read "`+missing+`"`) {
+		t.Fatalf("Provision err = %v, want the trustedRoots read error", err)
+	}
+
+	if _, err := parseCertDXGlobalOptions(caddyfile.NewTestDispenser("certdx {\n\ttrusted_roots\n}"), nil); err == nil {
+		t.Fatal("trusted_roots without arguments accepted")
 	}
 }

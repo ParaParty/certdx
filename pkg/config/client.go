@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"pkg.para.party/certdx/pkg/certverify"
 	"pkg.para.party/certdx/pkg/domain"
 	"pkg.para.party/certdx/pkg/paths"
 )
@@ -62,6 +64,12 @@ func (c *ClientConfig) Validate(optionList []ValidatingOption) error {
 	if err := c.parseDuration(); err != nil {
 		ret = append(ret, err)
 	}
+
+	roots, err := c.Common.loadTrustedRoots()
+	if err != nil {
+		ret = append(ret, err)
+	}
+	c.Common.Roots = roots
 
 	if err := c.Profiles.Validate(); err != nil {
 		ret = append(ret, err)
@@ -201,7 +209,23 @@ type ClientCommonConfig struct {
 	Mode              string `toml:"mode" json:"mode,omitempty"`
 	ReconnectInterval string `toml:"reconnectInterval" json:"reconnect_interval,omitempty"`
 
+	// TrustedRoots, when set, makes the client accept only certificates
+	// with a valid path to one of these roots: "system" for the system
+	// store, or paths of PEM files of CA certificates. Unset, received
+	// certificates get the structural chain check only.
+	TrustedRoots []string `toml:"trustedRoots" json:"trusted_roots,omitempty"`
+
 	ReconnectDuration time.Duration `toml:"-" json:"-"`
+	// Roots is TrustedRoots loaded by Validate; nil when TrustedRoots is
+	// empty.
+	Roots *x509.CertPool `toml:"-" json:"-"`
+}
+
+func (c *ClientCommonConfig) loadTrustedRoots() (*x509.CertPool, error) {
+	if len(c.TrustedRoots) == 0 {
+		return nil, nil
+	}
+	return certverify.LoadRoots(c.TrustedRoots)
 }
 
 type ClientMtlsConfig struct {

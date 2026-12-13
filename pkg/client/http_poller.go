@@ -94,7 +94,7 @@ func (p *httpPoller) poll() time.Duration {
 
 	p.interval = pollInterval(resp.RenewTimeLeft)
 	select {
-	case p.cert.UpdateChan <- certData{Domains: domains, Fullchain: resp.FullChain, Key: resp.Key}:
+	case p.cert.UpdateChan <- certData{Domains: domains, Fullchain: resp.FullChain, Key: resp.Key, renewTimeLeft: resp.RenewTimeLeft}:
 		p.onceDone = p.daemon.once != nil
 	case <-p.daemon.rootCtx.Done():
 	}

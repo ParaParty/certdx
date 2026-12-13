@@ -1,15 +1,49 @@
 package config
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"pkg.para.party/certdx/pkg/domain"
 )
+
+// selfSignedCA returns a PEM CA certificate and its PEM private key.
+func selfSignedCA(t *testing.T) (cert, key []byte) {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "test CA"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageCertSign, BasicConstraintsValid: true, IsCA: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+}
 
 func TestClientConfigValidateUnsupportedMode(t *testing.T) {
 	c := &ClientConfig{}
@@ -344,5 +378,52 @@ func TestClientCertificateValidateRejectsInvalidNames(t *testing.T) {
 		if err := c.Validate(&validatingConfiguration{acceptEmptyUpdateActions: true}); !errors.Is(err, domain.ErrInvalidName) {
 			t.Fatalf("domains %q: err = %v, want ErrInvalidName", domains, err)
 		}
+	}
+}
+
+func TestClientConfigTrustedRoots(t *testing.T) {
+	dir := t.TempDir()
+	chain, key := selfSignedCA(t)
+	rootsPath := filepath.Join(dir, "trusted-roots.pem")
+	bundlePath := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(rootsPath, chain, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundlePath, append(chain, key...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	validate := func(roots []string) (*ClientConfig, error) {
+		var c ClientConfig
+		c.SetDefault()
+		c.Common.TrustedRoots = roots
+		return &c, c.Validate([]ValidatingOption{WithAcceptEmptyCertificatesList(true)})
+	}
+
+	if c, _ := validate(nil); c.Common.Roots != nil {
+		t.Fatal("no trustedRoots should leave Roots nil")
+	}
+	c, err := validate([]string{rootsPath})
+	if err != nil && strings.Contains(err.Error(), "trustedRoots") {
+		t.Fatalf("valid trustedRoots: %v", err)
+	}
+	if c.Common.Roots == nil {
+		t.Fatal("trustedRoots not loaded")
+	}
+	for spec, want := range map[string]string{
+		filepath.Join(dir, "missing.pem"): `trustedRoots: read "` + filepath.Join(dir, "missing.pem") + `"`,
+		bundlePath:                        "holds a private key",
+	} {
+		if _, err := validate([]string{spec}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("trustedRoots %s: err = %v, want it to contain %q", spec, err, want)
+		}
+	}
+
+	var fromTOML ClientConfig
+	if _, err := toml.Decode("[Common]\ntrustedRoots = [\"system\", \"/etc/certdx/trusted-roots.pem\"]\n", &fromTOML); err != nil {
+		t.Fatal(err)
+	}
+	if got := fromTOML.Common.TrustedRoots; len(got) != 2 || got[0] != "system" {
+		t.Fatalf("decoded trustedRoots %q", got)
 	}
 }
