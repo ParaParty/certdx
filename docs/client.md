@@ -40,6 +40,7 @@ Top-level sections:
 | `retryCount` | int | `5` | Update actions: retries after a failed run, so an action runs at most `retryCount + 1` times. Servers: failed requests (HTTP) or connections (gRPC) to one server before switching to the next. |
 | `mode` | string | `"http"` | `http` or `grpc`. |
 | `reconnectInterval` | duration string | `"10m"` | gRPC only. Reconnect to the server every interval if disconnected; also used to retry the main server while running on the standby. |
+| `trustedRoots` | string list | `[]` | Optional root CA trust verification for received certificates. Empty/omitted (`[]`, default) performs **structural chain verification only** (cannot prove chain completeness or trust). Each entry is either `"system"` (host's system root CAs) or a PEM file path containing **public root certificates only** (never copy `mtls/ca.pem` or any private key); entries can be combined (for example `["system", "/etc/certdx/trusted-roots.pem"]`). |
 
 ### `[Http]`
 
@@ -299,6 +300,39 @@ type = "kubernetes"
 profile = "cluster-a"
 ```
 
+## Certificate verification
+
+Before writing certificates to disk, running update actions, or serving them
+in memory, the client verifies every received certificate:
+
+- **Exact DNS SAN match**: the leaf certificate's normalized DNS SANs must
+  exactly match the configured `domains` (no extra or missing domains, and
+  no IP, URI, or email SANs).
+- **EKU**: the leaf must include `serverAuth` (or omit the EKU extension).
+- **Validity window**: the certificate must currently be valid
+  (`NotBefore <= now < NotAfter`).
+- **Chain check**:
+  - **Structural check (default, `trustedRoots = []` / omitted)**: verifies
+    only that each adjacent certificate in the provided fullchain is signed
+    by the next one (`CheckSignatureFrom`). This detects broken links or
+    misordered certificates among those provided, but **cannot prove chain
+    completeness or trust** (for example, a chain missing a trailing
+    intermediate or a lone self-signed leaf can still pass).
+  - **Trust verification (`trustedRoots = ["system", "/etc/certdx/trusted-roots.pem"]`)**:
+    requires building a valid certificate path (`x509.Verify`) to at least
+    one configured trusted root CA. PEM files must contain public root
+    certificates only (public or private CA certs — never distribute private
+    keys such as `mtls/ca.pem`).
+
+If verification fails, the client rejects the certificate without writing
+files or running `reloadCommand`:
+
+- HTTP `--quit` exits with status `1`.
+- gRPC SDS responds with a NACK (retaining the last accepted valid
+  certificate and version, and not signaling main-server recovery).
+- Existing local certificates loaded at startup must also pass verification
+  before being served.
+
 ## Renewal cadence
 
 The client polls the server on the same cadence as the server's renewal
@@ -345,4 +379,7 @@ yet up.
 - `http main server url is empty` — set `Http.MainServer.url` when in HTTP mode.
 - `grpc main server url is empty` — set `GRPC.MainServer.server` when in gRPC mode.
 - `file not found: <path>` — an mTLS path does not exist.
+- `trustedRoots: read "<path>": <err>` / `trustedRoots: no certificates found in "<path>"` — check the PEM file path and contents in `Common.trustedRoots`.
+- `trustedRoots: "<path>" holds a certificate that is not a CA (subject "<subject>"); give a file of CA certificates only` — remove leaf certificates from the file; only CA certificates may be trust anchors.
+- `trustedRoots: "<path>" holds a private key; give a file of CA certificates only` — the file must contain CA certificates only; never point `trustedRoots` at a bundle with a private key such as `mtls/ca.pem`.
 - `unsupported mode: <x>` — `Common.mode` must be `http` or `grpc`.

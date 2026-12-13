@@ -61,6 +61,7 @@ func newGRPCStreamer(d *CertDXClientDaemon) (*grpcStreamer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("grpc main server: %w", err)
 	}
+	mainClient.verify = d.verifyCertData
 	s := &grpcStreamer{
 		daemon:        d,
 		mainClient:    mainClient,
@@ -72,6 +73,7 @@ func newGRPCStreamer(d *CertDXClientDaemon) (*grpcStreamer, error) {
 		if err != nil {
 			return nil, fmt.Errorf("grpc standby server: %w", err)
 		}
+		s.standbyClient.verify = d.verifyCertData
 	}
 	s.sessionCtx, s.sessionCancel = context.WithCancel(d.rootCtx)
 	return s, nil

@@ -15,6 +15,7 @@ const (
 	dirRetryCount        = "retry_count"
 	dirMode              = "mode"
 	dirReconnectInterval = "reconnect_interval"
+	dirTrustedRoots      = "trusted_roots"
 	dirHTTP              = "http"
 	dirGRPC              = "GRPC"
 	dirCertificate       = "certificate"
@@ -75,6 +76,12 @@ func parseCertDXGlobalOptions(d *caddyfile.Dispenser, _ any) (any, error) {
 					return nil, err
 				}
 				module.ReconnectInterval = v
+			case dirTrustedRoots:
+				args := d.RemainingArgs()
+				if len(args) == 0 {
+					return nil, d.Errf("expected at least 1 argument for %s", dirTrustedRoots)
+				}
+				module.TrustedRoots = append(module.TrustedRoots, args...)
 			case dirHTTP:
 				if d.NextArg() {
 					return nil, d.Errf("no argument expected for %s", dirHTTP)

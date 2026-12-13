@@ -75,6 +75,8 @@ referenced per-site with `tls { get_certificate certdx <cert-id> }`. Use
         retry_count 5
         mode http               # http | grpc
         reconnect_interval 10m  # gRPC reconnect cadence
+        # optional: omit for structural chain check only; accepts "system" and/or public-root PEM paths
+        trusted_roots system /etc/certdx/trusted-roots.pem
 
         http {
             failover_on_domains_not_allowed false
@@ -103,6 +105,7 @@ Top-level directives:
 | `retry_count` | int | Failed requests (HTTP) or connections (gRPC) to one server before switching to the next. |
 | `mode` | `http` \| `grpc` | Transport to use. |
 | `reconnect_interval` | duration | gRPC reconnect cadence (same semantics as the standalone client). |
+| `trusted_roots` | string(s) | Optional root CA trust verification. Omit for structural chain check only (cannot prove chain completeness or trust); pass one or more values of `system` and/or PEM file paths containing public root certificates only (never private keys such as `mtls/ca.pem`; for example `trusted_roots system /etc/certdx/trusted-roots.pem`). Received and locally cached certificates must pass SAN/EKU/validity/chain verification before Caddy serves them. |
 | `http` | block | HTTP transport options. |
 | `GRPC` | block | gRPC transport options. |
 | `certificate <id>` | block | Defines a certificate id and the SANs it should cover. Used by `get_certificate certdx <id>`. |

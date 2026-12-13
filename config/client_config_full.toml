@@ -7,6 +7,11 @@ mode = "http"
 # reconnectInterval. Also, if client fallback to standby server,
 # will retry connect to main server every reconnectInterval.
 reconnectInterval = "10m"
+# Optional root CA verification for received certificates (string list):
+#   []                              - structural chain check only (default; does not prove completeness or trust)
+#   ["system"]                      - verify against system root CAs
+#   ["/etc/certdx/trusted-roots.pem"] - public root certs only (never copy mtls/ca.pem or private keys)
+# trustedRoots = ["system", "/etc/certdx/trusted-roots.pem"]
 
 [Http]
 failoverOnDomainsNotAllowed = false

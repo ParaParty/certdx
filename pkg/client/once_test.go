@@ -27,6 +27,28 @@ func onceTestCert(t *testing.T) (chain, key []byte) {
 	return chain, key
 }
 
+// issuingServer answers each HTTP cert request with a fresh mock cert
+// for exactly the requested domains.
+func issuingServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	m := acme.NewMockACME(time.Hour)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req api.HttpCertReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		chain, key, err := m.Obtain(r.Context(), req.Domains, time.Time{})
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.HttpCertResp{FullChain: chain, Key: key})
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
 func TestRunOnceRejectsGRPC(t *testing.T) {
 	daemon := MakeCertDXClientDaemon()
 	daemon.Config.Common.Mode = config.CLIENT_MODE_GRPC
@@ -69,11 +91,7 @@ func TestRunOnceWritesFileAndExits(t *testing.T) {
 }
 
 func TestRunOnceWaitsForOtherCertificatesAfterActionFailure(t *testing.T) {
-	chain, key := onceTestCert(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(api.HttpCertResp{FullChain: chain, Key: key})
-	}))
-	defer server.Close()
+	server := issuingServer(t)
 
 	dir := t.TempDir()
 	badPath := filepath.Join(dir, "not-a-directory")
@@ -288,11 +306,7 @@ func init() {
 // onceTestDaemon returns an initialized daemon fetching a valid certificate.
 func onceTestDaemon(t *testing.T, certs ...config.ClientCertificate) *CertDXClientDaemon {
 	t.Helper()
-	chain, key := onceTestCert(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(api.HttpCertResp{FullChain: chain, Key: key})
-	}))
-	t.Cleanup(server.Close)
+	server := issuingServer(t)
 	daemon := MakeCertDXClientDaemon()
 	daemon.Config.Common.RetryCount = 0
 	daemon.Config.Http.MainServer.Url = server.URL

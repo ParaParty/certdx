@@ -20,7 +20,9 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
+	"pkg.para.party/certdx/pkg/certverify"
 	"pkg.para.party/certdx/pkg/cli"
 	"pkg.para.party/certdx/pkg/config"
 	"pkg.para.party/certdx/pkg/domain"
@@ -55,7 +57,25 @@ type CertDXClientDaemon struct {
 type certData struct {
 	Domains        []string
 	Fullchain, Key []byte
-	parsed         *tls.Certificate // nil until a valid pair is stored
+	parsed         *tls.Certificate // nil until a pair passing verifyCertData is stored
+
+	// renewTimeLeft is the server's renewal margin, when it sent one
+	// (HTTP mode); a cert closer to expiry than this is logged.
+	renewTimeLeft time.Duration
+}
+
+// verifyCertData checks material received or loaded for c before it is
+// used (security audit V3): see certverify.Received. Expiry within the
+// server's renewal margin is only logged.
+func (r *CertDXClientDaemon) verifyCertData(c *watchingCert, d certData) error {
+	leaf, err := certverify.Received(d.Fullchain, d.Key, c.Config.Domains, r.Config.Common.Roots, time.Now())
+	if err != nil {
+		return err
+	}
+	if left := time.Until(leaf.NotAfter); d.renewTimeLeft > 0 && left < d.renewTimeLeft {
+		logging.Warn("Cert %v expires in %s, within the server's renewal margin %s", c.Config.Domains, left.Round(time.Second), d.renewTimeLeft)
+	}
+	return nil
 }
 
 // watchingCert holds the per-certificate state that survives across
@@ -100,7 +120,13 @@ func (r *CertDXClientDaemon) watchUpdate(c *watchingCert) {
 			return
 		case newCert := <-c.UpdateChan:
 			logging.Info("Received cert %v", newCert.Domains)
-			parsed, err := tls.X509KeyPair(newCert.Fullchain, newCert.Key)
+			// The gRPC client verifies before acknowledging; this also
+			// covers HTTP, Caddy and anything else feeding UpdateChan.
+			err := r.verifyCertData(c, newCert)
+			var parsed tls.Certificate
+			if err == nil {
+				parsed, err = tls.X509KeyPair(newCert.Fullchain, newCert.Key)
+			}
 			if err != nil {
 				logging.Error("Dropping invalid cert %v: %s", newCert.Domains, err)
 				if r.once != nil {
@@ -120,8 +146,11 @@ func (r *CertDXClientDaemon) watchUpdate(c *watchingCert) {
 				})
 				continue
 			}
+			// parsed == nil: the current bytes were never accepted (say,
+			// loaded at startup while the clock was off), so the same bytes
+			// passing now are a change too.
 			currentCert := c.Data.Load()
-			if !bytes.Equal(currentCert.Fullchain, newCert.Fullchain) || !bytes.Equal(currentCert.Key, newCert.Key) {
+			if currentCert.parsed == nil || !bytes.Equal(currentCert.Fullchain, newCert.Fullchain) || !bytes.Equal(currentCert.Key, newCert.Key) {
 				logging.Notice("Notify cert %v changed", newCert.Domains)
 				c.Data.Swap(&newCert)
 				for _, handleFunc := range c.UpdateHandlers {
@@ -204,8 +233,12 @@ func (r *CertDXClientDaemon) ClientInit() error {
 			Domains: c.Domains,
 		}
 		if fullchan, key, err := r.loadSavedCert(&cert.Config); err == nil {
+			// Kept for change detection even when unusable, so the next
+			// good cert is written and reloaded; served only if it passes.
 			cd.Fullchain, cd.Key = fullchan, key
-			if parsed, err := tls.X509KeyPair(fullchan, key); err == nil {
+			if err := r.verifyCertData(cert, cd); err != nil {
+				logging.Warn("Not serving saved cert %s until a new one arrives: %s", c.Name, err)
+			} else if parsed, err := tls.X509KeyPair(fullchan, key); err == nil {
 				cd.parsed = &parsed
 			}
 		}

@@ -12,6 +12,7 @@ import (
 	tlsv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/transport_sockets/tls/v3"
 	discoveryv3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	secretv3 "github.com/envoyproxy/go-control-plane/envoy/service/secret/v3"
+	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -41,12 +42,17 @@ type CertDXgRPCClient struct {
 	Running atomic.Bool
 	cancel  atomic.Pointer[context.CancelFunc]
 
-	// Received is closed by the receive loop on each incoming message
-	// and replaced atomically with a fresh chan, so the fallback
-	// goroutine can wait for "next message arrived" without locking.
-	// Single-producer (receive loop) and single-consumer (fallback)
-	// makes the atomic.Pointer swap-and-close pattern sufficient.
+	// Received is closed each time a cert from this server passes
+	// verification and its ACK is sent, and replaced atomically with a
+	// fresh chan, so the fallback goroutine can wait for "main serves
+	// good certs again" without locking. A server sending only bad certs
+	// never closes it. Each closer swaps first, so every chan is closed
+	// exactly once.
 	Received atomic.Pointer[chan struct{}]
+
+	// verify checks a cert before it is queued and acknowledged; nil
+	// leaves the check to watchUpdate.
+	verify func(*watchingCert, certData) error
 }
 
 func MakeCertDXgRPCClient(server *config.ClientGRPCServer, certs map[domain.Key]*watchingCert) (*CertDXgRPCClient, error) {
@@ -133,9 +139,6 @@ func (c *CertDXgRPCClient) Stream(ctx context.Context) error {
 				sendStreamErr(streamCtx, errChan, fmt.Errorf("SDS response has no resources"))
 				return
 			}
-			newReceived := make(chan struct{})
-			close(*c.Received.Swap(&newReceived))
-
 			secretResp := &tlsv3.Secret{}
 			err = anypb.UnmarshalTo(resp.Resources[0], secretResp, proto.UnmarshalOptions{})
 			if err != nil {
@@ -194,19 +197,7 @@ func (c *CertDXgRPCClient) Stream(ctx context.Context) error {
 			return
 		}
 
-		for {
-			select {
-			case a := <-ack:
-				if err := stream.Send(a); err != nil {
-					// a failed in sending should make the context fail as well.
-					sendStreamErr(streamCtx, errChan, fmt.Errorf("failed sending ack: %w", err))
-					return
-				}
-			case <-streamCtx.Done():
-				logging.Debug("Message sender stopped due to ctx done: %s", streamCtx.Err())
-				return
-			}
-		}
+		c.sendAcks(streamCtx, stream, ack, errChan)
 	}()
 
 	select {
@@ -223,9 +214,42 @@ func (c *CertDXgRPCClient) Stream(ctx context.Context) error {
 	}
 }
 
+// ackSender is the part of the SDS stream sendAcks uses.
+type ackSender interface {
+	Send(*discoveryv3.DiscoveryRequest) error
+}
+
+// sendAcks sends the ACKs and NACKs handleCert produces until ctx ends or
+// a send fails. Only once an ACK (no ErrorDetail) has been sent does it
+// close Received: the server is serving good certs again. A NACK, or an
+// ACK that failed to send, never ends a failover.
+func (c *CertDXgRPCClient) sendAcks(ctx context.Context, stream ackSender,
+	ack <-chan *discoveryv3.DiscoveryRequest, errChan chan<- error) {
+	for {
+		select {
+		case a := <-ack:
+			if err := stream.Send(a); err != nil {
+				// a failed in sending should make the context fail as well.
+				sendStreamErr(ctx, errChan, fmt.Errorf("failed sending ack: %w", err))
+				return
+			}
+			if a.ErrorDetail == nil {
+				newReceived := make(chan struct{})
+				close(*c.Received.Swap(&newReceived))
+			}
+		case <-ctx.Done():
+			logging.Debug("Message sender stopped due to ctx done: %s", ctx.Err())
+			return
+		}
+	}
+}
+
 func (c *CertDXgRPCClient) handleCert(ctx context.Context, cert *watchingCert,
 	resp chan respData, ack chan *discoveryv3.DiscoveryRequest, errChan chan error) {
 
+	// The last version this stream accepted; a NACK names it, as xDS
+	// asks, and the client keeps serving that cert.
+	accepted := ""
 	for {
 		select {
 		case _respData := <-resp:
@@ -234,13 +258,34 @@ func (c *CertDXgRPCClient) handleCert(ctx context.Context, cert *watchingCert,
 				sendStreamErr(ctx, errChan, fmt.Errorf("SDS response for %s carries no TLS certificate", cert.Config.Name))
 				return
 			}
-
-			select {
-			case cert.UpdateChan <- certData{
+			data := certData{
 				Domains:   cert.Config.Domains,
 				Fullchain: tlsCert.GetCertificateChain().GetInlineBytes(),
 				Key:       tlsCert.GetPrivateKey().GetInlineBytes(),
-			}:
+			}
+
+			if c.verify != nil {
+				if err := c.verify(cert, data); err != nil {
+					logging.Error("Rejecting cert %s version %s from %s: %s", cert.Config.Name, _respData.Version, c.server.Server, err)
+					select {
+					case ack <- &discoveryv3.DiscoveryRequest{
+						TypeUrl:       typeUrl,
+						VersionInfo:   accepted,
+						ResourceNames: []string{cert.Config.Name},
+						ErrorDetail: &rpcstatus.Status{
+							Code:    int32(codes.InvalidArgument),
+							Message: err.Error(),
+						},
+					}:
+					case <-ctx.Done():
+						return
+					}
+					continue
+				}
+			}
+
+			select {
+			case cert.UpdateChan <- data:
 			case <-ctx.Done():
 				return
 			}
@@ -254,6 +299,8 @@ func (c *CertDXgRPCClient) handleCert(ctx context.Context, cert *watchingCert,
 			case <-ctx.Done():
 				return
 			}
+			// Received fires in sendAcks once this ACK is on the wire.
+			accepted = _respData.Version
 		case <-ctx.Done():
 			logging.Debug("handler stopped due to ctx done: %s", ctx.Err())
 			return
