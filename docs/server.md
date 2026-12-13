@@ -205,7 +205,8 @@ The config is checked on startup; any failure aborts the process.
 - `ACME provider not supported: <x>` — see the table above.
 - `ACME keyType "<x>" not supported, use "p384" or "p256"` — set `ACME.keyType`
   to `"p384"` or `"p256"` (or omit it for the `"p384"` default).
-- `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
+- `ACME maxConcurrentOrders must not be negative, got <n>` /
+  `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
   set `0` to use the default, or pass a positive integer.
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.
 - `no server mode enabled` — enable `HttpServer` or `GRPCSDSServer`.

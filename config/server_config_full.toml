@@ -19,7 +19,7 @@ allowedDomains = [
     "example.com",
 ]
 
-# Most ACME orders in flight at once; further orders wait (default 8)
+# Global concurrent ACME order cap (excess orders wait; 0 uses default 8)
 maxConcurrentOrders = 8
 
 # Google cloud credential, for registering google acme account
