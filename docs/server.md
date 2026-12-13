@@ -45,6 +45,7 @@ The configuration is a TOML file. Top-level sections:
 | `certLifeTime` | duration string | `"168h"` | Lifetime of issued certificates the server requests/tracks. At least `48h`; `certLifeTime + renewTimeLeft` must not exceed 90 days. |
 | `renewTimeLeft` | duration string | `"24h"` | Renew when remaining lifetime drops below this. At least `4h` and shorter than `certLifeTime`. The renewal check runs every `renewTimeLeft / 4`. |
 | `allowedDomains` | string list | *(required)* | Root domains the server is allowed to issue. Requests for domains outside this list are rejected. Requests whose names are not valid DNS names (or carry more than 100 names) are rejected before this check: HTTP answers `400`, gRPC SDS ends the stream with `InvalidArgument`. |
+| `maxConcurrentOrders` | int | `8` | Most ACME orders in flight at once, across all domain sets. Further orders wait for one to finish; a waiting HTTP request gives up when its client disconnects. `0` means the default; negative values are rejected at startup. |
 
 Supported ACME providers:
 
@@ -204,7 +205,8 @@ The config is checked on startup; any failure aborts the process.
 - `ACME provider not supported: <x>` — see the table above.
 - `ACME keyType "<x>" not supported, use "p384" or "p256"` — set `ACME.keyType`
   to `"p384"` or `"p256"` (or omit it for the `"p384"` default).
-- `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
+- `ACME maxConcurrentOrders must not be negative, got <n>` /
+  `gRPCSDSServer: maxPacksPerStream must not be negative, got <n>` — omit or
   set `0` to use the default, or pass a positive integer.
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.
 - `no server mode enabled` — enable `HttpServer` or `GRPCSDSServer`.

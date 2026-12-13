@@ -141,7 +141,7 @@ func (s *CertDXServer) handleCertReq(w *http.ResponseWriter, r *http.Request) {
 				cachedCert.WaitForUpdate(waitCtx, seen)
 				cancel()
 			}
-		} else if _, err = s.renew(r.Context(), cachedCert); err != nil {
+		} else if _, err = s.renewForRequest(r, cachedCert); err != nil {
 			goto ERR
 		}
 		cert = cachedCert.Cert()
@@ -187,6 +187,15 @@ ERR:
 	}
 	logging.Error("Handle http cert request failed: %s", err)
 	http.Error(*w, "", http.StatusInternalServerError)
+}
+
+// renewForRequest renews on behalf of an HTTP request, which stops
+// waiting for an order permit when the client goes away or the server stops.
+func (s *CertDXServer) renewForRequest(r *http.Request, c *certEntry) (bool, error) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(s.rootCtx, cancel)()
+	return s.renew(ctx, c)
 }
 
 // runHTTPServer starts a graceful-shutdown watcher tied to ctx and then

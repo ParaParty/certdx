@@ -630,3 +630,44 @@ func TestACMEConfigKeyTypeOmittedVsEmptyInTOML(t *testing.T) {
 		}
 	}
 }
+
+func TestACMEConfigMaxConcurrentOrders(t *testing.T) {
+	for _, tc := range []struct {
+		in, want int
+		wantErr  bool
+	}{
+		{0, DefaultMaxConcurrentOrders, false},
+		{1, 1, false},
+		{32, 32, false},
+		{-1, 0, true},
+	} {
+		c := &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com"}, MaxConcurrentOrders: tc.in}
+		err := c.Validate()
+		if tc.wantErr {
+			if err == nil || !strings.Contains(err.Error(), "maxConcurrentOrders must not be negative") {
+				t.Fatalf("maxConcurrentOrders=%d: err = %v, want negative error", tc.in, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("maxConcurrentOrders=%d: %v", tc.in, err)
+		}
+		if c.MaxConcurrentOrders != tc.want {
+			t.Fatalf("maxConcurrentOrders=%d: got %d, want %d", tc.in, c.MaxConcurrentOrders, tc.want)
+		}
+	}
+}
+
+func TestACMEConfigMaxConcurrentOrdersFromTOML(t *testing.T) {
+	var cfg ServerConfig
+	cfg.SetDefault()
+	if cfg.ACME.MaxConcurrentOrders != DefaultMaxConcurrentOrders {
+		t.Fatalf("default = %d, want %d", cfg.ACME.MaxConcurrentOrders, DefaultMaxConcurrentOrders)
+	}
+	if _, err := toml.Decode("[ACME]\nmaxConcurrentOrders = 3\n", &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ACME.MaxConcurrentOrders != 3 {
+		t.Fatalf("decoded = %d, want 3", cfg.ACME.MaxConcurrentOrders)
+	}
+}

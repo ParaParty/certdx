@@ -106,3 +106,7 @@ and server capacity:
   without subscribing any new packs and closes the stream with
   `ResourceExhausted`. Raise this value if a single Envoy or gRPC client
   legitimately subscribes to more than 256 packs on one stream.
+- **`[ACME].maxConcurrentOrders`** (default `8`): caps concurrent ACME
+  orders globally. Excess orders queue instead of being rejected immediately
+  for concurrency (a waiting order can still terminate if the request is
+  canceled or the server stops).
