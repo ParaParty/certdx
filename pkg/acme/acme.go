@@ -2,6 +2,7 @@ package acme
 
 import (
 	"context"
+	"crypto/elliptic"
 	"fmt"
 	"time"
 
@@ -52,11 +53,31 @@ func (a *ACME) Obtain(ctx context.Context, domains []string, deadline time.Time)
 	return certificates.Certificate, certificates.PrivateKey, nil
 }
 
+// legoKeyType maps ACME.keyType to the key lego generates for each order.
+// Anything but an explicit "p256" gets P-384; the config rejects other
+// values before this runs.
+func legoKeyType(keyType config.ACMEKeyType) certcrypto.KeyType {
+	if keyType == config.KeyTypeP256 {
+		return certcrypto.EC256
+	}
+	return certcrypto.EC384
+}
+
+// curveFor is legoKeyType for the mock provider.
+func curveFor(keyType config.ACMEKeyType) elliptic.Curve {
+	if keyType == config.KeyTypeP256 {
+		return elliptic.P256()
+	}
+	return elliptic.P384()
+}
+
 func MakeACME(c *config.ServerConfig) (Obtainer, error) {
 	legolog.Logger = &logging.LegoLogger{}
 
 	if acmeproviders.IsMock(c.ACME.Provider) {
-		return NewMockACME(c.ACME.CertLifeTimeDuration), nil
+		m := NewMockACME(c.ACME.CertLifeTimeDuration)
+		m.curve = curveFor(c.ACME.KeyType)
+		return m, nil
 	}
 
 	user, err := makeACMEUser(c)
@@ -69,7 +90,8 @@ func MakeACME(c *config.ServerConfig) (Obtainer, error) {
 	}
 	config := lego.NewConfig(user)
 	config.CADirURL = acmeproviders.URL(c.ACME.Provider)
-	config.Certificate.KeyType = certcrypto.EC256
+	// The account key is separate and stays as it was created (P-384).
+	config.Certificate.KeyType = legoKeyType(c.ACME.KeyType)
 
 	instance.Client, err = lego.NewClient(config)
 	if err != nil {

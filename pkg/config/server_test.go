@@ -561,3 +561,72 @@ func TestHttpServerConfigValidateRejectsInvalidNames(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalidName", err)
 	}
 }
+
+func TestACMEConfigKeyType(t *testing.T) {
+	var s ServerConfig
+	s.SetDefault()
+	if s.ACME.KeyType != KeyTypeP384 {
+		t.Fatalf("default keyType = %q, want %q", s.ACME.KeyType, KeyTypeP384)
+	}
+
+	for in, want := range map[ACMEKeyType]ACMEKeyType{"": KeyTypeP384, "p384": KeyTypeP384, "p256": KeyTypeP256} {
+		c := &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com"}, KeyType: in}
+		if err := c.Validate(); err != nil {
+			t.Fatalf("keyType %q: %v", in, err)
+		}
+		if c.KeyType != want {
+			t.Errorf("keyType %q validated to %q, want %q", in, c.KeyType, want)
+		}
+	}
+
+	for _, in := range []string{"P384", "ec384", "rsa2048", "p521"} {
+		c := &ACMEConfig{Provider: "mock", AllowedDomains: []string{"example.com"}, KeyType: ACMEKeyType(in)}
+		err := c.Validate()
+		if err == nil {
+			t.Fatalf("keyType %q accepted", in)
+		}
+		if want := `ACME keyType "` + in + `" not supported, use "p384" or "p256"`; err.Error() != want {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	}
+}
+
+func TestACMEConfigKeyTypeFromTOML(t *testing.T) {
+	var s ServerConfig
+	s.SetDefault()
+	if _, err := toml.Decode("[ACME]\nkeyType = \"p256\"\n", &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.ACME.KeyType != KeyTypeP256 {
+		t.Fatalf("keyType = %q, want %q", s.ACME.KeyType, KeyTypeP256)
+	}
+}
+
+// The TOML contract: omitted keyType means p384; any value present in the
+// file, "" included, must be p384 or p256.
+func TestACMEConfigKeyTypeOmittedVsEmptyInTOML(t *testing.T) {
+	const base = "[ACME]\nprovider = \"mock\"\nallowedDomains = [\"example.com\"]\n"
+
+	var omitted ServerConfig
+	omitted.SetDefault()
+	omitted.ACME.KeyType = "" // as if SetDefault had not run: still p384
+	if _, err := toml.Decode(base, &omitted); err != nil {
+		t.Fatalf("omitted keyType: %v", err)
+	}
+	if err := omitted.ACME.Validate(); err != nil {
+		t.Fatalf("omitted keyType: %v", err)
+	}
+	if omitted.ACME.KeyType != KeyTypeP384 {
+		t.Fatalf("omitted keyType = %q, want %q", omitted.ACME.KeyType, KeyTypeP384)
+	}
+
+	for _, in := range []string{`""`, `"P256"`, `"rsa2048"`} {
+		var s ServerConfig
+		s.SetDefault()
+		_, err := toml.Decode(base+"keyType = "+in+"\n", &s)
+		want := `ACME keyType ` + in + ` not supported, use "p384" or "p256"`
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("keyType = %s: err = %v, want it to contain %q", in, err, want)
+		}
+	}
+}

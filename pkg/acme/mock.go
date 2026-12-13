@@ -28,9 +28,10 @@ type MockACME struct {
 	lifetime time.Duration
 	tag      string
 	serial   atomic.Int64
+	curve    elliptic.Curve // leaf key curve, P-384 unless ACME.keyType says p256
 }
 
-// NewMockACME returns a MockACME issuing certs with the given validity
+// NewMockACME returns a MockACME issuing P-384 certs with the given validity
 // duration. If lifetime is zero, defaults to 1h. The cert tag is read
 // from MockACMETagEnv at construction time.
 //
@@ -43,7 +44,7 @@ func NewMockACME(lifetime time.Duration) *MockACME {
 	if lifetime <= 0 {
 		lifetime = time.Hour
 	}
-	m := &MockACME{lifetime: lifetime, tag: os.Getenv(MockACMETagEnv)}
+	m := &MockACME{lifetime: lifetime, tag: os.Getenv(MockACMETagEnv), curve: elliptic.P384()}
 	m.serial.Store(time.Now().UnixMicro())
 	return m
 }
@@ -56,7 +57,7 @@ func (m *MockACME) Obtain(ctx context.Context, domains []string, _ time.Time) (f
 		return nil, nil, fmt.Errorf("mock acme: no domains")
 	}
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(m.curve, rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}

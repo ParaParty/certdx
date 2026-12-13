@@ -137,9 +137,43 @@ type ACMEConfig struct {
 	CertLifeTime   string   `toml:"certLifeTime" json:"cert_life_time,omitempty"`
 	RenewTimeLeft  string   `toml:"renewTimeLeft" json:"renew_time_left,omitempty"`
 	AllowedDomains []string `toml:"allowedDomains" json:"allowed_domains,omitempty"`
+	// KeyType is the key algorithm of certificates ordered from now on:
+	// KeyTypeP384 (default) or KeyTypeP256. It does not touch cached
+	// certificates or the ACME account key. Left unset by a Go caller it
+	// validates to KeyTypeP384; set to "" in a config file it is an error.
+	KeyType ACMEKeyType `toml:"keyType" json:"key_type,omitempty"`
 
 	CertLifeTimeDuration  time.Duration `toml:"-" json:"-"`
 	RenewTimeLeftDuration time.Duration `toml:"-" json:"-"`
+}
+
+// ACMEKeyType is the type of ACMEConfig.KeyType.
+type ACMEKeyType string
+
+// Certificate key types accepted by ACMEConfig.KeyType.
+const (
+	KeyTypeP384 ACMEKeyType = "p384"
+	KeyTypeP256 ACMEKeyType = "p256"
+)
+
+func (k ACMEKeyType) check() error {
+	switch k {
+	case KeyTypeP384, KeyTypeP256:
+		return nil
+	}
+	return fmt.Errorf("ACME keyType %q not supported, use %q or %q", string(k), KeyTypeP384, KeyTypeP256)
+}
+
+// UnmarshalText runs only for a value present in the config, so an
+// explicit keyType = "" is rejected here while an omitted one keeps the
+// default.
+func (k *ACMEKeyType) UnmarshalText(b []byte) error {
+	v := ACMEKeyType(b)
+	if err := v.check(); err != nil {
+		return err
+	}
+	*k = v
+	return nil
 }
 
 func (c *ACMEConfig) Validate() error {
@@ -150,6 +184,16 @@ func (c *ACMEConfig) Validate() error {
 		if err := domain.ValidateName(d); err != nil {
 			return fmt.Errorf("AllowedDomains: %w", err)
 		}
+	}
+
+	// Checked before the mock early return: the mock honours it too.
+	// "" here is a Go caller that left the field unset; a config file
+	// cannot produce it (see UnmarshalText).
+	if c.KeyType == "" {
+		c.KeyType = KeyTypeP384
+	}
+	if err := c.KeyType.check(); err != nil {
+		return err
 	}
 
 	if acmeproviders.IsMock(c.Provider) {
@@ -377,6 +421,7 @@ func (c *ServerConfig) SetDefault() {
 		ChallengeType:         "dns",
 		RenewTimeLeft:         "24h",
 		CertLifeTime:          "168h",
+		KeyType:               KeyTypeP384,
 		RenewTimeLeftDuration: 24 * time.Hour,
 		CertLifeTimeDuration:  168 * time.Hour,
 	}
