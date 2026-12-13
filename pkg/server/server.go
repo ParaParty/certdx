@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"pkg.para.party/certdx/pkg/acme"
+	"pkg.para.party/certdx/pkg/certverify"
 	"pkg.para.party/certdx/pkg/config"
 	"pkg.para.party/certdx/pkg/logging"
 )
@@ -253,6 +254,11 @@ func (s *CertDXServer) obtain(ctx context.Context, domains []string) (CertT, err
 	fullchain, key, err := s.acme.Obtain(ctx, domains, validBefore.Add(s.Config.ACME.RenewTimeLeftDuration))
 	if err != nil {
 		return CertT{}, err
+	}
+	// A cert that is not exactly what was ordered is a failed order: it is
+	// neither cached nor handed out (security audit V3).
+	if _, err := certverify.Issued(fullchain, key, domains); err != nil {
+		return CertT{}, fmt.Errorf("issued cert %v: %w", domains, err)
 	}
 
 	notAfter, err := leafNotAfter(fullchain)

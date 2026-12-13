@@ -121,7 +121,7 @@ func TestStreamSecretsRejectsInvalidNames(t *testing.T) {
 // entry; loading it must keep only the valid ones.
 func TestCertStoreLoadDropsInvalidDomains(t *testing.T) {
 	cs := makeTempCertStore(t)
-	valid := CertT{FullChain: []byte("chain"), Key: []byte("key"), ValidBefore: time.Now().Add(time.Hour)}
+	valid := mintCert(t, time.Hour, "a.example.com", "b.example.com")
 	raw := map[string]*certStoreEntry{
 		"1": {Domains: []string{"a.example.com", "b.example.com"}, Cert: valid},
 		"2": {Domains: []string{"a.example.com\x00b.example.com"}, Cert: valid},

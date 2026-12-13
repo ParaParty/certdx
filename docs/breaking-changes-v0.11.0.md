@@ -126,3 +126,13 @@ and server capacity:
   Set `newPacksPerHour` (and `maxCertPacks`) to at least the largest number
   of new sets one client requests at startup; raising `maxPacksPerStream`
   alone does not help.
+
+## Stricter server certificate verification
+
+`certdx_server` now verifies certificates before caching or serving them:
+
+- **Server-side verification**: `certdx_server` verifies newly issued
+  certificates and cached `cache.json` entries loaded at startup for exact
+  DNS SAN equality, keypair match, and `serverAuth` EKU (or no EKU
+  extension). Invalid cached entries are discarded at startup and re-issued
+  on demand.

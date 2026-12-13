@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,11 +58,7 @@ func TestCertStoreLoadValid(t *testing.T) {
 
 	entry := &certStoreEntry{
 		Domains: []string{"example.com"},
-		Cert: CertT{
-			FullChain:   []byte("chain"),
-			Key:         []byte("key"),
-			ValidBefore: time.Now().Add(time.Hour),
-		},
+		Cert:    mintCert(t, time.Hour, "example.com"),
 	}
 	data := map[domain.Key]*certStoreEntry{
 		domain.AsKey(entry.Domains): entry,
@@ -83,7 +80,7 @@ func TestCertStoreLoadValid(t *testing.T) {
 	if !ok {
 		t.Fatal("entry not found after load")
 	}
-	if string(loaded.Cert.FullChain) != "chain" {
+	if !bytes.Equal(loaded.Cert.FullChain, entry.Cert.FullChain) {
 		t.Fatalf("fullchain: got %q", loaded.Cert.FullChain)
 	}
 }
@@ -91,9 +88,8 @@ func TestCertStoreLoadValid(t *testing.T) {
 func TestCertStoreLoadSkipsNullEntries(t *testing.T) {
 	cs := makeTempCertStore(t)
 
-	valid := CertT{FullChain: []byte("fc"), Key: []byte("k"), ValidBefore: time.Now().Add(time.Hour)}
 	raw := map[string]*certStoreEntry{
-		"1": {Domains: []string{"example.com"}, Cert: valid},
+		"1": {Domains: []string{"example.com"}, Cert: mintCert(t, time.Hour, "example.com")},
 		"2": nil,
 	}
 	b, err := json.Marshal(raw)
@@ -115,9 +111,8 @@ func TestCertStoreLoadSkipsNullEntries(t *testing.T) {
 func TestCertStoreLoadCanonicalizesLegacyEntries(t *testing.T) {
 	cs := makeTempCertStore(t)
 
-	valid := CertT{FullChain: []byte("fc"), Key: []byte("k"), ValidBefore: time.Now().Add(time.Hour)}
 	raw := map[string]*certStoreEntry{
-		"1": {Domains: []string{"www.example.com", "Example.com."}, Cert: valid},
+		"1": {Domains: []string{"www.example.com", "Example.com."}, Cert: mintCert(t, time.Hour, "example.com", "www.example.com")},
 	}
 	b, err := json.Marshal(raw)
 	if err != nil {
@@ -145,12 +140,7 @@ func TestCertStoreSaveAndLoad(t *testing.T) {
 
 	entry := &certStoreEntry{
 		Domains: []string{"a.com", "b.com"},
-		Cert: CertT{
-			FullChain:   []byte("fc"),
-			Key:         []byte("k"),
-			ValidBefore: time.Now().Add(2 * time.Hour),
-			RenewAt:     time.Now(),
-		},
+		Cert:    mintCert(t, 2*time.Hour, "a.com", "b.com"),
 	}
 	if err := cs.saveEntry(entry); err != nil {
 		t.Fatalf("saveEntry: %v", err)
@@ -172,7 +162,7 @@ func TestCertStoreSaveAndLoad(t *testing.T) {
 	if !ok {
 		t.Fatal("entry not found after reload")
 	}
-	if string(loaded.Cert.FullChain) != "fc" || string(loaded.Cert.Key) != "k" {
+	if !bytes.Equal(loaded.Cert.FullChain, entry.Cert.FullChain) || !bytes.Equal(loaded.Cert.Key, entry.Cert.Key) {
 		t.Fatalf("cert data mismatch: fc=%q k=%q", loaded.Cert.FullChain, loaded.Cert.Key)
 	}
 }
@@ -185,7 +175,7 @@ func TestCertStoreConcurrentSaves(t *testing.T) {
 		wg.Go(func() {
 			err := cs.saveEntry(&certStoreEntry{
 				Domains: []string{fmt.Sprintf("d%d.example.com", i)},
-				Cert:    CertT{FullChain: []byte("fc"), Key: []byte("k"), ValidBefore: time.Now().Add(time.Hour)},
+				Cert:    mintCert(t, time.Hour, fmt.Sprintf("d%d.example.com", i)),
 			})
 			if err != nil {
 				t.Errorf("saveEntry: %v", err)
@@ -212,4 +202,15 @@ func TestRenewPersistsCert(t *testing.T) {
 	if _, ok := reloadCertStore(t, s.certStore).entries[makeCacheKey([]string{"example.com"})]; !ok {
 		t.Fatal("obtained cert was not persisted")
 	}
+}
+
+// mintCert issues a real cert for names, as the mock CA would, valid for
+// validFor. Entries must hold one to survive CertStore.load.
+func mintCert(t *testing.T, validFor time.Duration, names ...string) CertT {
+	t.Helper()
+	chain, key, err := acme.NewMockACME(validFor+time.Hour).Obtain(t.Context(), names, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return CertT{FullChain: chain, Key: key, ValidBefore: time.Now().Add(validFor), RenewAt: time.Now()}
 }

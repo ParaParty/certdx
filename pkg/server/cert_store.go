@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"pkg.para.party/certdx/pkg/certverify"
 	"pkg.para.party/certdx/pkg/domain"
 	"pkg.para.party/certdx/pkg/logging"
 	"pkg.para.party/certdx/pkg/paths"
@@ -82,6 +83,13 @@ func (s *CertStore) load() (dropped int, err error) {
 		}
 		if err := domain.ValidateNames(entry.Domains); err != nil {
 			logging.Warn("Discarding cached cert with invalid domains %q: %s", entry.Domains, err)
+			dropped++
+			continue
+		}
+		// The same checks as for a fresh order; a cert failing them is
+		// ordered again rather than served.
+		if _, err := certverify.Issued(entry.Cert.FullChain, entry.Cert.Key, entry.Domains); err != nil {
+			logging.Warn("Discarding cached cert for domains %v: %s", entry.Domains, err)
 			dropped++
 			continue
 		}

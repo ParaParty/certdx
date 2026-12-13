@@ -196,7 +196,7 @@ func TestCertCacheGetSeparatesCollidingLegacyKeys(t *testing.T) {
 // one entry whose single name hides a NUL.
 func writePoisonedCache(t *testing.T, path string) {
 	t.Helper()
-	valid := CertT{FullChain: []byte("chain"), Key: []byte("key"), ValidBefore: time.Now().Add(time.Hour)}
+	valid := mintCert(t, time.Hour, "a.example.com", "b.example.com")
 	legacySave(t, path, map[domain.Key]*certStoreEntry{
 		1: {Domains: []string{"a.example.com", "b.example.com"}, Cert: valid},
 		2: {Domains: []string{"a.example.com\x00b.example.com"}, Cert: valid},
