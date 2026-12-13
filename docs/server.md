@@ -40,6 +40,7 @@ The configuration is a TOML file. Top-level sections:
 | --- | --- | --- | --- |
 | `email` | string | `""` | Email used for ACME account registration. |
 | `provider` | string | `"r3"` | One of `r3`, `r3test`, `google`, `googletest`. |
+| `keyType` | string | `"p384"` | Leaf certificate key algorithm for newly issued ACME orders (and `mock`): `p384` (ECDSA P-384) or `p256` (ECDSA P-256 fallback). Does not alter existing cached certificates or ACME account keys (new accounts already use P-384). Failed issuances never silently downgrade to `p256`. |
 | `challengeType` | string | `"dns"` | `dns` or `http`. |
 | `certLifeTime` | duration string | `"168h"` | Lifetime of issued certificates the server requests/tracks. At least `48h`; `certLifeTime + renewTimeLeft` must not exceed 90 days. |
 | `renewTimeLeft` | duration string | `"24h"` | Renew when remaining lifetime drops below this. At least `4h` and shorter than `certLifeTime`. The renewal check runs every `renewTimeLeft / 4`. |
@@ -57,6 +58,12 @@ Supported ACME providers:
 When using a Google provider, the server will automatically register an EAB
 account on first start if `[GoogleCloudCredential]` is present. Otherwise,
 register manually with `certdx_tools google-account` — see [tools.md](tools.md).
+Note that GTS caps ECDSA certificates on affected chains signed by its P-256
+intermediate CAs at 60 days (and plans to revoke those P-256 intermediate CAs
+by 2027-03-15; ECDSA issuance may also be paused temporarily). Keep
+`certLifeTime + renewTimeLeft <= 1440h` (60 days in Go duration syntax) when
+using `google`/`googletest` and verify the actual issuing chain. See
+[breaking-changes-v0.11.0.md](breaking-changes-v0.11.0.md).
 
 Each renewal places one order. If it fails, the server waits before ordering
 that domain set again, whether the next attempt comes from the renewal loop
@@ -194,6 +201,8 @@ The config is checked on startup; any failure aborts the process.
   1–63 characters; a wildcard only as a leading `*.`).
 - `challenge type: <x> not supported` — must be `dns` or `http`.
 - `ACME provider not supported: <x>` — see the table above.
+- `ACME keyType "<x>" not supported, use "p384" or "p256"` — set `ACME.keyType`
+  to `"p384"` or `"p256"` (or omit it for the `"p384"` default).
 - `secure http server with no name` — set `HttpServer.names` when `secure = true`.
 - `no server mode enabled` — enable `HttpServer` or `GRPCSDSServer`.
 - `DnsProvider Cloudflare: set email and apiKey, or authToken and zoneToken` —

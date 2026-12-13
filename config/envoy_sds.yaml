@@ -7,8 +7,14 @@
 #   3. Split the three PEM blocks from mtls/envoy-frontend.pem into the
 #      inline_string fields below:
 #        - First CERTIFICATE block  → certificate_chain
-#        - EC PRIVATE KEY block     → private_key
+#        - PRIVATE KEY block        → private_key (PKCS#8)
 #        - Second CERTIFICATE block → trusted_ca (the CA cert)
+#
+# Envoy version requirements for ECDSA P-384 certificates (default since v0.11.0):
+#   - Standard downstream TLS: Envoy >= 1.33.0
+#   - Downstream QUIC / HTTP/3: Envoy >= 1.40.0
+#   Older Envoy instances must upgrade or point at a server with
+#   [ACME] keyType = "p256" and mTLS bundles generated with --key-type p256.
 #
 # This config:
 #   - Declares a certdx SDS cluster with mTLS.
@@ -70,9 +76,9 @@ static_resources:
                 -----END CERTIFICATE-----
             private_key:
               inline_string: |
-                -----BEGIN EC PRIVATE KEY-----
-                <EC PRIVATE KEY block from envoy-frontend.pem>
-                -----END EC PRIVATE KEY-----
+                -----BEGIN PRIVATE KEY-----
+                <PRIVATE KEY block from envoy-frontend.pem>
+                -----END PRIVATE KEY-----
           validation_context:
             trusted_ca:
               inline_string: |

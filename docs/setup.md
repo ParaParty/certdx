@@ -30,6 +30,14 @@ Configured under `[ACME]` in the server config (see [server.md](server.md)).
 | `google` | Google Trust Services. Requires EAB registration. |
 | `googletest` | Google Trust Services staging. |
 
+By default, newly issued certificates use **ECDSA P-384** (`ACME.keyType = "p384"`).
+Set `ACME.keyType = "p256"` only for compatibility with legacy consumers (for
+example Envoy < 1.33 or unverified cloud targets). When using `google` /
+`googletest`, note that GTS caps ECDSA certificates on affected chains signed
+by its P-256 intermediate CAs at 60 days (`1440h`) and plans to revoke those
+P-256 intermediate CAs by **2027-03-15**; see
+[breaking-changes-v0.11.0.md](breaking-changes-v0.11.0.md).
+
 ### Google Cloud credentials
 
 The Google providers (`google`, `googletest`) require an EAB account. If you
@@ -145,6 +153,12 @@ each `<name>.pem` bundle to the matching consumer.
 Keep `ca.pem` only on the server host (it contains the CA private key).
 The name `ca` is reserved; `make-client` and `make-server` reject it so
 a typo cannot silently overwrite the CA.
+
+Bundles default to ECDSA P-384 keys encoded as PKCS#8 (`PRIVATE KEY`); pass
+`--key-type p256` if a legacy consumer requires P-256. A new P-384 CA signs
+with ECDSA-SHA384, while an existing P-256 CA continues to work and signs
+newly issued leaves with ECDSA-SHA256. mTLS stays on TLS 1.3 and supports
+mixed P-256/P-384 chains during rotation.
 
 Bundles are valid until 2100 by default. Pass `--valid-for <duration>`
 (e.g. `--valid-for 17520h`) to any of the three commands to issue a
@@ -310,6 +324,14 @@ Configure it via the `certdx { ... }` global option and use
 The certdx server's gRPC SDS endpoint is a normal Envoy SDS service. Envoy
 talks to it directly — no certdx client is needed.
 
+> **Envoy version requirement for P-384 (default since v0.11.0):**
+> Envoy supports ECDSA P-384 downstream server certificates starting in
+> **Envoy 1.33.0** for standard TLS, and **Envoy 1.40.0** for QUIC / HTTP/3.
+> Upgrade older Envoy instances before switching to P-384, or point them at
+> a server configured with `ACME.keyType = "p256"` (and mTLS bundles created
+> with `--key-type p256`). See
+> [breaking-changes-v0.11.0.md](breaking-changes-v0.11.0.md).
+
 1. **Create an Envoy client certificate** with `certdx_tools make-client
    --name envoy-frontend`. The resulting `mtls/envoy-frontend.pem` bundle
    contains the entity cert, entity key and CA cert. Split the three PEM
@@ -340,7 +362,7 @@ talks to it directly — no certdx client is needed.
    fields as follows:
 
    - First `CERTIFICATE` block → `certificate_chain`
-   - `EC PRIVATE KEY` block → `private_key`
+   - `PRIVATE KEY` block (PKCS#8) → `private_key`
    - Second `CERTIFICATE` block (the CA cert) → `trusted_ca`
 
    ```yaml
@@ -385,9 +407,9 @@ talks to it directly — no certdx client is needed.
                   -----END CERTIFICATE-----
               private_key:
                 inline_string: |
-                  -----BEGIN EC PRIVATE KEY-----
-                  <EC PRIVATE KEY block from envoy-frontend.pem>
-                  -----END EC PRIVATE KEY-----
+                  -----BEGIN PRIVATE KEY-----
+                  <PRIVATE KEY block from envoy-frontend.pem>
+                  -----END PRIVATE KEY-----
             validation_context:
               trusted_ca:
                 inline_string: |
