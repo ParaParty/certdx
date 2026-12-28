@@ -50,6 +50,21 @@ func firstCertInBundle(t *testing.T, path string) *x509.Certificate {
 	return cert
 }
 
+func assertP384Certificate(t *testing.T, name string, cert *x509.Certificate) {
+	t.Helper()
+
+	pub, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok {
+		t.Fatalf("%s public key type = %T, want *ecdsa.PublicKey", name, cert.PublicKey)
+	}
+	if pub.Curve != elliptic.P384() {
+		t.Errorf("%s public key curve = %s, want P-384", name, pub.Curve.Params().Name)
+	}
+	if cert.SignatureAlgorithm != x509.ECDSAWithSHA384 {
+		t.Errorf("%s signature algorithm = %v, want ECDSAWithSHA384", name, cert.SignatureAlgorithm)
+	}
+}
+
 func readCounter(t *testing.T) *big.Int {
 	t.Helper()
 	p, err := paths.CACounterPath()
@@ -101,7 +116,7 @@ func TestSplitIPsAndDNSEmpty(t *testing.T) {
 }
 
 func TestGenerateSubjectKeyIDDeterministic(t *testing.T) {
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
 	}
@@ -127,8 +142,8 @@ func TestGenerateSubjectKeyIDDeterministic(t *testing.T) {
 }
 
 func TestGenerateSubjectKeyIDDifferentKeys(t *testing.T) {
-	priv1, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	priv2, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv1, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	priv2, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 
 	skid1, _ := generateSubjectKeyID(priv1.Public())
 	skid2, _ := generateSubjectKeyID(priv2.Public())
@@ -257,6 +272,36 @@ func TestMakeCASerialAndConstraints(t *testing.T) {
 	// The counter must be initialized to the first positive serial.
 	if got, want := readCounter(t), big.NewInt(firstEntitySerial); got.Cmp(want) != 0 {
 		t.Errorf("counter after MakeCA = %s, want %s", got, want)
+	}
+}
+
+func TestMakeMTLSCertificatesUseP384(t *testing.T) {
+	withDataDir(t)
+
+	if err := MakeCA("org", "cn"); err != nil {
+		t.Fatalf("MakeCA: %v", err)
+	}
+	if err := MakeServerCert("server", "org", "cn", []string{"localhost"}); err != nil {
+		t.Fatalf("MakeServerCert: %v", err)
+	}
+	if err := MakeClientCert("client", "org", "cn", nil); err != nil {
+		t.Fatalf("MakeClientCert: %v", err)
+	}
+
+	caPath, _ := paths.MtlsCAPath()
+	srvPath, _ := paths.MtlsBundlePath("server")
+	cliPath, _ := paths.MtlsBundlePath("client")
+	ca := firstCertInBundle(t, caPath)
+
+	for name, cert := range map[string]*x509.Certificate{
+		"CA":     ca,
+		"server": firstCertInBundle(t, srvPath),
+		"client": firstCertInBundle(t, cliPath),
+	} {
+		assertP384Certificate(t, name, cert)
+		if err := cert.CheckSignatureFrom(ca); err != nil {
+			t.Errorf("%s is not signed by the P-384 CA: %v", name, err)
+		}
 	}
 }
 

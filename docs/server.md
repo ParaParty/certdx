@@ -58,6 +58,10 @@ When using a Google provider, the server will automatically register an EAB
 account on first start if `[GoogleCloudCredential]` is present. Otherwise,
 register manually with `certdx_tools google-account` — see [tools.md](tools.md).
 
+Certificate orders use ECDSA P-384 (`secp384r1`) keys. Existing cached
+certificates are not converted automatically after an upgrade; see
+[breaking-changes-v0.11.0.md](breaking-changes-v0.11.0.md).
+
 Each renewal places one order. If it fails, the server waits before ordering
 that domain set again, whether the next attempt comes from the renewal loop
 or a client request:

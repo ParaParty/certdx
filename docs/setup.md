@@ -146,6 +146,9 @@ Keep `ca.pem` only on the server host (it contains the CA private key).
 The name `ca` is reserved; `make-client` and `make-server` reject it so
 a typo cannot silently overwrite the CA.
 
+The generated CA, server, and client certificates and keys use ECDSA P-384
+(`secp384r1`) with ECDSA-SHA384 signatures.
+
 Bundles are valid until 2100 by default. Pass `--valid-for <duration>`
 (e.g. `--valid-for 17520h`) to any of the three commands to issue a
 shorter-lived certificate; schedule a re-issue before it expires.
