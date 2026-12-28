@@ -120,7 +120,7 @@ func MakeCA(organization, commonName string, opts ...CertOption) error {
 		return fmt.Errorf("CA file already exists: %s", caPath)
 	}
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generating CA key: %w", err)
 	}
@@ -145,7 +145,7 @@ func MakeCA(organization, commonName string, opts ...CertOption) error {
 		// This CA only ever signs entity certs; forbid intermediates.
 		MaxPathLen:         0,
 		MaxPathLenZero:     true,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		SignatureAlgorithm: x509.ECDSAWithSHA384,
 	}
 
 	caBytes, err := x509.CreateCertificate(rand.Reader, ca, ca, &priv.PublicKey, priv)
@@ -272,7 +272,7 @@ func makeCert(bundlePath, organization, commonName string,
 
 	dnsNames, ipAddresses := splitIPsAndDNS(domains)
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return fmt.Errorf("generating key: %w", err)
 	}

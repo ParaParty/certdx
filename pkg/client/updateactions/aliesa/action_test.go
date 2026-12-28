@@ -206,7 +206,7 @@ func ptrInt64(n int64) *int64 { return &n }
 
 func testMaterial(t *testing.T, expires time.Time) ([]byte, []byte, *x509.Certificate) {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

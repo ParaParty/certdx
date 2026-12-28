@@ -56,7 +56,7 @@ func (m *MockACME) Obtain(ctx context.Context, domains []string, _ time.Time) (f
 		return nil, nil, fmt.Errorf("mock acme: no domains")
 	}
 
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -15,6 +15,8 @@ import (
 	"pkg.para.party/certdx/pkg/logging"
 )
 
+const acmeCertificateKeyType = certcrypto.EC384
+
 // Obtainer is the minimal interface the server uses to fetch certificates.
 // It is satisfied by both the real *ACME (lego-backed) and the in-process
 // MockACME used by the e2e test suite.
@@ -52,6 +54,13 @@ func (a *ACME) Obtain(ctx context.Context, domains []string, deadline time.Time)
 	return certificates.Certificate, certificates.PrivateKey, nil
 }
 
+func newLegoConfig(user *ACMEUser, c *config.ServerConfig) *lego.Config {
+	legoConfig := lego.NewConfig(user)
+	legoConfig.CADirURL = acmeproviders.URL(c.ACME.Provider)
+	legoConfig.Certificate.KeyType = acmeCertificateKeyType
+	return legoConfig
+}
+
 func MakeACME(c *config.ServerConfig) (Obtainer, error) {
 	legolog.Logger = &logging.LegoLogger{}
 
@@ -67,16 +76,14 @@ func MakeACME(c *config.ServerConfig) (Obtainer, error) {
 	instance := &ACME{
 		needNotAfter: acmeproviders.IsGoogle(c.ACME.Provider),
 	}
-	config := lego.NewConfig(user)
-	config.CADirURL = acmeproviders.URL(c.ACME.Provider)
-	config.Certificate.KeyType = certcrypto.EC256
+	legoConfig := newLegoConfig(user, c)
 
-	instance.Client, err = lego.NewClient(config)
+	instance.Client, err = lego.NewClient(legoConfig)
 	if err != nil {
 		return nil, fmt.Errorf("unexpected error constructing acme client: %w", err)
 	}
 
-	err = SetChallenger(config, instance, c)
+	err = SetChallenger(legoConfig, instance, c)
 	if err != nil {
 		return nil, err
 	}
